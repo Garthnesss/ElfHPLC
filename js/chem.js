@@ -108,13 +108,16 @@ export function simulate(p) {
   let etaMax = 0;
   const phis = p.mode === 'isocratic' ? [p.pctB / 100] : sampleRange(p.gradStart / 100, p.gradEnd / 100, 30);
   for (const ph of phis) etaMax = Math.max(etaMax, viscosity(ph, p.solvent, p.temp));
+  const fault = p.fault || null;
   const Fm3s = p.flow * 1e-6 / 60;
-  const pressurePa = Fm3s * (etaMax * 1e-3) * geo.L * FLOW_RESISTANCE / (geo.area * dp_m * dp_m);
-  const pressure = pressurePa / 1e5; // bar
+  const pressureFactor = Fm3s * 1e-3 * geo.L * FLOW_RESISTANCE / (geo.area * dp_m * dp_m) / 1e5; // bar per cP
+  const pressureMult = fault && fault.pressureMult != null ? fault.pressureMult : 1;
+  const pressure = etaMax * pressureFactor * pressureMult;
 
   // Injection band: a big injection is a wide starting plug.
   const injTime = (p.injVol / 1000) / p.flow; // min
   const sigmaInj = injTime / Math.sqrt(12);
+  const broaden = fault && fault.broadening ? fault.broadening : 1;
 
   const peaks = COMPOUNDS.map((c) => {
     let tR, kElute;
@@ -136,7 +139,7 @@ export function simulate(p) {
       kElute = retentionFactor(c, phiProgram(p, t - geo.t0), p);
     }
     const sigmaCol = geo.t0 * (1 + kElute) / Math.sqrt(N);
-    const sigma = Math.sqrt(sigmaCol * sigmaCol + sigmaInj * sigmaInj);
+    const sigma = Math.sqrt(sigmaCol * sigmaCol + sigmaInj * sigmaInj) * broaden;
     const absorb = c.eps * Math.exp(-Math.pow(p.lambda - c.lambdaMax, 2) / (2 * 28 * 28)) + 0.04 * c.eps;
     const area = c.conc * absorb * p.injVol * 60; // mAU·s-ish
     const height = area / (sigma * 60 * Math.sqrt(2 * Math.PI));
@@ -155,7 +158,7 @@ export function simulate(p) {
     a.nextName = b ? b.compound.name : null;
   }
 
-  return { params: { ...p }, geo, u, Dm, vd, N, pressure, etaMax, peaks, sorted, injTime };
+  return { params: { ...p }, geo, u, Dm, vd, N, pressure, pressureFactor, etaMax, peaks, sorted, injTime, fault };
 }
 
 function sampleRange(a, b, n) {
@@ -172,14 +175,81 @@ export function solventBaseline(p, t) {
   return phi * over * 60; // mAU
 }
 
+function peakShape(t, tR, sigma, height, tail = 0, front = 0) {
+  const dt = t - tR;
+  const sL = sigma * (1 + front);
+  const sR = sigma * (1 + tail);
+  const s = dt < 0 ? sL : sR;
+  const z = dt / s;
+  if (Math.abs(z) >= 8) return 0;
+  // Conserve peak area when asymmetric.
+  const norm = (2 * sigma) / (sL + sR);
+  return height * norm * Math.exp(-0.5 * z * z);
+}
+
+// Deterministic pseudo-random value in [-0.5, 0.5] so noisy plots do not flicker on redraw.
+function detNoise(t) {
+  const x = Math.sin(t * 1298.713 + 0.17) * 43758.5453 + Math.sin(t * 4731.19 + 1.3) * 19283.11;
+  return (x - Math.floor(x)) - 0.5;
+}
+
+// Instantaneous backpressure (bar) at time t (min), including any simulated fault.
+export function pressureAt(sim, t) {
+  const p = sim.params;
+  const f = sim.fault;
+  const phi = phiProgram(p, t);
+  const eta = viscosity(phi, p.solvent, p.temp);
+  const mult = f && f.pressureMult != null ? f.pressureMult : 1;
+  let bar = eta * sim.pressureFactor * mult;
+  if (f && f.pressureCreep) bar += f.pressureCreep * t;
+  if (f && f.pressureRipple) {
+    const { amp, period } = f.pressureRipple;
+    const phase = (t % period) / period;
+    // Sawtooth drop + recovery typical of an air bubble or sticky check valve.
+    const dip = phase < 0.25 ? (phase / 0.25) : Math.max(0, 1 - (phase - 0.25) / 0.75);
+    bar -= amp * dip;
+  }
+  return Math.max(0, bar);
+}
+
 // Detector signal (mAU) at time t (min).
 export function signalAt(sim, t, noise = 0) {
+  const f = sim.fault;
   let y = solventBaseline(sim.params, t);
-  for (const pk of sim.peaks) {
-    const z = (t - pk.tR) / pk.sigma;
-    if (Math.abs(z) < 8) y += pk.height * Math.exp(-0.5 * z * z);
+  if (f) {
+    if (f.baselineDrift) y += f.baselineDrift * t;
+    if (f.baselineWave) y += f.baselineWave.amp * Math.sin((2 * Math.PI * t) / f.baselineWave.period);
   }
-  if (noise) y += (Math.random() - 0.5) * noise;
+  if (!f || !f.blankRun) {
+    const firstId = sim.sorted[0]?.compound.id;
+    for (const pk of sim.peaks) {
+      const isEarly = pk.compound.id === firstId || pk.tR < sim.geo.t0 * 2.2;
+      const tail = f && f.tailing && (!f.tailingFilter || (f.tailingFilter === 'acids' && pk.compound.type === 'acid')) ? f.tailing : 0;
+      const front = f && f.fronting && (!f.earlyOnly || isEarly) ? f.fronting : 0;
+      if (f && f.split && (!f.split.earlyOnly || isEarly)) {
+        const { offset, ratio } = f.split;
+        const w1 = 1 / (1 + ratio);
+        const w2 = ratio / (1 + ratio);
+        y += peakShape(t, pk.tR, pk.sigma, pk.height * w1, tail, front);
+        y += peakShape(t, pk.tR + offset, pk.sigma, pk.height * w2, tail, front);
+      } else {
+        y += peakShape(t, pk.tR, pk.sigma, pk.height, tail, front);
+      }
+    }
+  }
+  if (f && f.ghostPeaks) {
+    for (const gp of f.ghostPeaks) {
+      y += peakShape(t, gp.tR, gp.sigma, gp.height, gp.tailing || 0, gp.fronting || 0);
+    }
+  }
+  if (f && f.spikes) {
+    for (const sp of f.spikes) {
+      const z = (t - sp.t) / sp.width;
+      if (Math.abs(z) < 6) y += sp.height * Math.exp(-0.5 * z * z);
+    }
+  }
+  const totalNoise = noise + (f && f.noise ? f.noise : 0);
+  if (totalNoise) y += (noise ? (Math.random() - 0.5) * noise : 0) + (f && f.noise ? detNoise(t) * f.noise : 0);
   return y;
 }
 

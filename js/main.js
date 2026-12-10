@@ -5,6 +5,7 @@ const routes = {
   column: () => import('./modules/column.js'),
   simulator: () => import('./modules/simulator.js'),
   instrument: () => import('./modules/instrument3d.js'),
+  troubleshooting: () => import('./modules/troubleshooting.js'),
 };
 
 const view = document.getElementById('view');

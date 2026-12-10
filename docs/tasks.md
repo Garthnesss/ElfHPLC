@@ -7,7 +7,7 @@ The outline these come from: modules 1 to 5 are built; 6 to 9 and the practice f
 | --- | --- | --- |
 | A. Module 6: From peak to number | Open | |
 | B. Module 7: The why behind bench habits | Open | |
-| C. Module 8: Troubleshooting cards | Open | |
+| C. Module 8: Troubleshooting cards | In progress (PR) | Gemini |
 | D. Module 9: Connecting it to ChemStation | Open | |
 | E. Quizzes for modules 1 to 5 | Open | |
 | F. 3D flow cell and Beer–Lambert animation | Open | |

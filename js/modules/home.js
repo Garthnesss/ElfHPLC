@@ -5,7 +5,7 @@ const MODULES = [
   { n: 5, href: '#instrument', title: 'The instrument, part by part', q: 'Why degas? Why a column oven? Why a specific wavelength?', tag: '3D explorer' },
   { n: 6, title: 'From peak to number', q: 'Why does peak area track concentration, and why run standards?', tag: 'Coming soon' },
   { n: 7, title: 'The why behind bench habits', q: 'Why filter, why match the sample solvent, why does pipetting error matter?', tag: 'Coming soon' },
-  { n: 8, title: 'Troubleshooting', q: 'What causes high pressure, tailing, ghost peaks and drifting retention?', tag: 'Coming soon' },
+  { n: 8, href: '#troubleshooting', title: 'Troubleshooting', q: 'What causes high pressure, tailing, ghost peaks and drifting retention?', tag: '14 diagnostic cards' },
   { n: 9, title: 'Connecting it to ChemStation', q: 'What does each method setting change physically?', tag: 'Coming soon' },
 ];
 

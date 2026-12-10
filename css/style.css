@@ -95,6 +95,34 @@ details.math summary { cursor: pointer; color: var(--accent); }
 .info p { margin: 2px 0 6px; }
 .hint { font-size: 13px; color: var(--muted); }
 
+/* Troubleshooting module */
+.ts-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.ts-bar .seg button { flex: 0 1 auto; white-space: nowrap; padding: 6px 10px; }
+.ts-score { font-size: 15px; }
+.ts-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.ts-pill { min-width: 36px; padding: 5px 9px; border-radius: 99px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; font: inherit; font-size: 13px; color: var(--ink); }
+.ts-pill.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.ts-pill.ok { background: #ecfdf5; border-color: #86efac; color: var(--good); }
+.ts-pill.ok.active { border-color: var(--good); box-shadow: 0 0 0 2px #bbf7d0; }
+.ts-pill.bad { background: #fff7ed; border-color: #fdba74; color: var(--warn); }
+.ts-pill.bad.active { border-color: var(--warn); box-shadow: 0 0 0 2px #fed7aa; }
+.ts-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.ts-toggle { font-size: 13px; color: var(--muted); cursor: pointer; }
+.ts-choices { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.ts-choice { display: flex; align-items: flex-start; gap: 10px; width: 100%; text-align: left; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; font: inherit; font-size: 14px; color: var(--ink); transition: border-color .15s, background .15s; }
+.ts-choice:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); }
+.ts-choice:disabled { cursor: default; }
+.ts-choice.right { border-color: var(--good); background: #ecfdf5; font-weight: 600; }
+.ts-choice.wrong { border-color: var(--warn); background: #fff7ed; }
+.ts-letter { flex: 0 0 24px; height: 24px; border-radius: 50%; background: #eef2f7; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
+.ts-choice.right .ts-letter { background: var(--good); color: #fff; }
+.ts-choice.wrong .ts-letter { background: var(--warn); color: #fff; }
+.ts-others { margin-top: 12px; font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 10px; }
+.ts-others .label { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 6px; font-weight: 600; }
+.ts-others p { margin: 5px 0; }
+.ts-others b { color: var(--ink); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+
 @media (max-width: 900px) {
   .lab, .two, .lab.side { grid-template-columns: 1fr; }
   .lab > .controls { order: 2; }
