@@ -1,0 +1,33 @@
+# ElfHPLC
+
+An interactive web app for learning **why** HPLC works, not just how to run it.
+
+## Modules
+
+1. **Why separation happens.** A 3D column where molecules stick to and release from the packing, with a live
+   detector trace building up as they exit.
+2. **Inside the column.** A 3D porous bead with C18 chains, and an interactive van Deemter plot showing why
+   small particles give sharp peaks and high pressure.
+3. and 4. **Chromatogram lab.** A reversed-phase HPLC simulator: change % organic, gradient, pH, flow, column,
+   particle size, temperature, injection volume and wavelength, and read why the chromatogram changed.
+5. **The instrument.** A clickable 3D HPLC stack with what each module does, why it matters, where you set it
+   in ChemStation, and what goes wrong.
+
+Modules 6 to 9 and quizzes are planned in [docs/tasks.md](docs/tasks.md).
+
+## Run it
+
+No install or build needed.
+
+```sh
+python3 -m http.server 8000
+# then open http://localhost:8000
+```
+
+## Contributing
+
+Both Claude and Google Gemini work on this repository. See [AGENTS.md](AGENTS.md) for the conventions and
+[docs/tasks.md](docs/tasks.md) for open tasks.
+
+The numbers come from simplified textbook equations with realistic magnitudes. They build intuition and are
+not a substitute for validated methods. Three.js is included under its MIT license (`vendor/three/LICENSE`).

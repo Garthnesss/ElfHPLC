@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ElfHPLC: learn why HPLC works</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.js",
+        "three/addons/": "./vendor/three/addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#home">Elf<span>HPLC</span></a>
+    <button class="menu-btn" aria-label="Open menu" aria-expanded="false">Menu</button>
+    <nav id="nav">
+      <a href="#home">Home</a>
+      <a href="#separation">1. Why separation happens</a>
+      <a href="#column">2. Inside the column</a>
+      <a href="#simulator">3–4. Chromatogram lab</a>
+      <a href="#instrument">5. The instrument</a>
+    </nav>
+  </header>
+  <main id="view"></main>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
