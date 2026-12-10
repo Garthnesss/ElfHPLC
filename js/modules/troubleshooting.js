@@ -631,24 +631,37 @@ export function mount(el) {
         ctx.stroke(); ctx.setLineDash([]);
       }
 
+      // Soft gradient fill under faulty chromatogram trace.
+      const cGrad = ctx.createLinearGradient(0, top, 0, bottom);
+      cGrad.addColorStop(0, 'rgba(15, 23, 42, 0.14)');
+      cGrad.addColorStop(1, 'rgba(15, 23, 42, 0.01)');
+      ctx.fillStyle = cGrad;
+      ctx.beginPath();
+      ctx.moveTo(X(0), bottom);
+      faultYs.forEach((y, i) => ctx.lineTo(X((i / n) * T), Y(y)));
+      ctx.lineTo(X(T), bottom);
+      ctx.fill();
+
       // Faulty chromatogram trace.
-      ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.8; ctx.beginPath();
+      ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.9; ctx.beginPath();
       faultYs.forEach((y, i) => { const xx = X((i / n) * T); i ? ctx.lineTo(xx, Y(y)) : ctx.moveTo(xx, Y(y)); });
       ctx.stroke();
 
-      // Label peaks on reference or faulty trace where helpful.
+      // Label peaks cleanly inside bounds.
       if (!faultSim.fault?.blankRun) {
-        ctx.font = '10px system-ui'; ctx.textAlign = 'center';
+        ctx.font = '600 10px system-ui'; ctx.textAlign = 'center';
         for (const pk of faultSim.peaks) {
           if (!pk.eluted) continue;
           const topY = signalAt(faultSim, pk.tR);
+          const lx = Math.min(right - 26, Math.max(left + 26, X(pk.tR)));
           ctx.fillStyle = pk.compound.color;
-          ctx.fillText(pk.compound.name, X(pk.tR), Math.max(top + 10, Y(topY) - 6));
+          ctx.fillText(pk.compound.name, lx, Math.max(top + 11, Y(topY) - 7));
         }
       } else if (faultSim.fault?.ghostPeaks) {
-        ctx.font = '11px system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = '#c2410c';
+        ctx.font = '600 11px system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = '#c2410c';
         for (const gp of faultSim.fault.ghostPeaks) {
-          ctx.fillText('Unexpected peak', X(gp.tR), Math.max(top + 12, Y(gp.height) - 8));
+          const lx = Math.min(right - 45, Math.max(left + 45, X(gp.tR)));
+          ctx.fillText('Unexpected peak', lx, Math.max(top + 12, Y(gp.height) - 8));
         }
       }
     }
@@ -689,8 +702,16 @@ export function mount(el) {
         ctx.stroke(); ctx.setLineDash([]);
       }
 
-      // Actual pressure.
-      ctx.strokeStyle = '#1f6feb'; ctx.lineWidth = 1.8; ctx.beginPath();
+      // Soft fill + actual pressure trace.
+      const pGrad = ctx.createLinearGradient(0, top, 0, bottom);
+      pGrad.addColorStop(0, 'rgba(37, 99, 235, 0.22)');
+      pGrad.addColorStop(1, 'rgba(37, 99, 235, 0.02)');
+      ctx.fillStyle = pGrad;
+      ctx.beginPath(); ctx.moveTo(X(0), bottom);
+      faultPs.forEach((p, i) => ctx.lineTo(X((i / n) * T), Y(p)));
+      ctx.lineTo(X(T), bottom); ctx.fill();
+
+      ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 1.9; ctx.beginPath();
       faultPs.forEach((p, i) => { const xx = X((i / n) * T); i ? ctx.lineTo(xx, Y(p)) : ctx.moveTo(xx, Y(p)); });
       ctx.stroke();
     }

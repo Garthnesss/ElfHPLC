@@ -1,5 +1,38 @@
-import { simulate, signalAt, phiProgram, DEFAULTS, SOLVENTS } from '../chem.js';
+import { simulate, signalAt, solventBaseline, pressureAt, phiProgram, DEFAULTS } from '../chem.js';
 import { setupCanvas } from '../plot.js';
+
+const PRESETS = [
+  {
+    id: 'default', label: 'Default gradient',
+    params: { ...DEFAULTS },
+    why: '<b>Starting method:</b> a 20→90% acetonitrile gradient at pH 2.5 on a 150×4.6 mm, 5 µm C18 column. All five peaks are baseline-resolved at ~76 bar.',
+  },
+  {
+    id: 'uhplc', label: 'Fast UHPLC (1.8 µm)',
+    params: { ...DEFAULTS, length: 50, id: 2.1, dp: 1.8, flow: 0.5, gradTime: 4, runTime: 8, injVol: 2 },
+    why: '<b>Fast UHPLC:</b> shrinking to 1.8 µm particles on a short 50×2.1 mm column cuts run time in half with razor-sharp peaks — but pressure jumps because ΔP scales with 1/d².',
+  },
+  {
+    id: 'ph-shift', label: 'pH shift (pH 5.5)',
+    params: { ...DEFAULTS, pH: 5.5 },
+    why: '<b>pH shift:</b> at pH 5.5 both aspirin (pKa 3.5) and ibuprofen (pKa 4.4) are ionized and negatively charged, so they barely stick to C18 and rush out early — while neutral acetaminophen, caffeine and methylparaben barely budge.',
+  },
+  {
+    id: 'meoh-uv', label: 'MeOH UV cutoff (202 nm)',
+    params: { ...DEFAULTS, solvent: 'MeOH', lambda: 202 },
+    why: '<b>Methanol UV cutoff:</b> methanol absorbs strongly below ~205 nm, so the baseline climbs steadily with %B during the gradient. Notice also the higher pressure hump in the middle of the gradient where methanol-water viscosity peaks!',
+  },
+  {
+    id: 'iso-crowd', label: 'Isocratic crowding',
+    params: { ...DEFAULTS, mode: 'isocratic', pctB: 40, runTime: 25 },
+    why: '<b>Why gradients exist:</b> at a fixed 40% ACN, early peaks crowd together near t₀ while late-eluting ibuprofen gets stretched out or stays stuck on the column.',
+  },
+  {
+    id: 'big-inj', label: 'Overloaded injection (80 µL)',
+    params: { ...DEFAULTS, injVol: 80 },
+    why: '<b>Large injection plug:</b> injecting 80 µL makes peak areas 8× larger, but the wide starting plug smears early peaks and hurts resolution.',
+  },
+];
 
 const CONTROLS = [
   { group: 'Mobile phase' },
@@ -27,34 +60,46 @@ const NUMERIC = new Set(['pctB', 'gradStart', 'gradEnd', 'gradTime', 'pH', 'flow
 export function mount(el) {
   let p = { ...DEFAULTS };
   let sim = simulate(p);
+  let pinnedSim = null;
   let hoverT = null;
   let lastKey = null;
   let prevSim = null;
+  let activePreset = 'default';
 
   el.innerHTML = `
     <h1>Chromatogram lab</h1>
-    <p class="lead">A virtual reversed-phase HPLC with a C18 column and five compounds. Change one setting at a time and read the yellow box: it explains <em>why</em> the chromatogram moved.</p>
+    <p class="lead">A live reversed-phase HPLC with a C18 column and five compounds. Try a preset below, pin a snapshot to compare before/after, or drag any slider and read the yellow box to see <em>why</em> the chromatogram moved.</p>
+    <div class="preset-bar" id="presets">
+      <span class="preset-label">Presets</span>
+      ${PRESETS.map((pr) => `<button class="chip ${pr.id === activePreset ? 'on' : ''}" data-preset="${pr.id}">${pr.label}</button>`).join('')}
+    </div>
     <div class="grid lab">
       <div class="panel controls" id="ctl"></div>
       <div>
         <div class="panel">
-          <canvas class="plot" id="plot"></canvas>
-          <div class="legend" id="legend"></div>
+          <div class="ts-head" style="margin-bottom:8px">
+            <div class="legend" id="legend" style="margin-top:0"></div>
+            <div class="btn-row" style="margin-top:0">
+              <button class="btn" id="pinBtn" title="Lock current chromatogram as a dashed reference overlay">Pin snapshot to compare</button>
+            </div>
+          </div>
+          <canvas class="plot" id="plot" style="height:330px"></canvas>
+          <canvas class="plot" id="pressPlot" style="height:96px;margin-top:4px"></canvas>
           <div class="stats" id="stats"></div>
-          <div class="why" id="why"><b>Try this:</b> hover over any peak to see what retention time, width and plate count mean on that peak. Then drag the <b>pH</b> slider from 2.5 up to 6 and watch aspirin and ibuprofen.</div>
+          <div class="why" id="why"><b>Try this:</b> hover over any peak to inspect t<sub>R</sub>, k, and width. Click <b>Pin snapshot to compare</b>, then drag the <b>pH</b> slider from 2.5 up to 6 and watch aspirin and ibuprofen sprint ahead of the dashed snapshot.</div>
         </div>
         <div class="panel" style="margin-top:16px">
           <h2>Peak table</h2>
-          <p class="hint">This is the same information ChemStation's report gives you, plus k and resolution, which explain the retention times.</p>
-          <table class="results" id="results"></table>
+          <p class="hint">Same numbers ChemStation reports, plus k and resolution (R<sub>s</sub>) so you can see why peaks separate or overlap.</p>
+          <div class="table-wrap"><table class="results" id="results"></table></div>
           <details class="math">
             <summary>Show the math</summary>
-            <p><b>Dead time</b> t₀ is how long the unretained solvent takes to cross the column: column volume × porosity ÷ flow.</p>
-            <p><b>Retention factor</b> <span class="eq">k = (t<sub>R</sub> − t₀) / t₀</span> is how many times longer a molecule spends stuck to the C18 than flowing. k = 4 means it spends 4 parts of its time stuck and 1 part moving.</p>
+            <p><b>Dead time</b> t₀ is how long unretained solvent takes to cross the column: column volume × porosity ÷ flow.</p>
+            <p><b>Retention factor</b> <span class="eq">k = (t<sub>R</sub> − t₀) / t₀</span> is how many times longer a molecule spends stuck to C18 than flowing. k = 4 means 4 parts stuck, 1 part moving.</p>
             <p><b>Solvent strength</b> <span class="eq">log k = log k<sub>w</sub> − S·φ</span> where φ is the organic fraction. Every 10% more organic cuts k by roughly 2 to 3 times.</p>
-            <p><b>Plate count</b> <span class="eq">N = L / H = 5.54 (t<sub>R</sub> / w<sub>½</sub>)²</span> describes how narrow peaks stay. H comes from the van Deemter equation in module 2.</p>
-            <p><b>Resolution</b> <span class="eq">R<sub>s</sub> = 1.18 (t<sub>R2</sub> − t<sub>R1</sub>) / (w<sub>½,1</sub> + w<sub>½,2</sub>)</span>. R<sub>s</sub> ≥ 1.5 means baseline separation. The Purnell equation shows its three knobs: <span class="eq">R<sub>s</sub> = (√N / 4) · ((α − 1) / α) · (k / (1 + k))</span> for efficiency, selectivity and retention.</p>
-            <p><b>Backpressure</b> <span class="eq">ΔP ∝ F · η · L / (d<sub>p</sub>² · ID²)</span>. Halving the particle size quadruples the pressure.</p>
+            <p><b>Plate count</b> <span class="eq">N = L / H = 5.54 (t<sub>R</sub> / w<sub>½</sub>)²</span> (valid for isocratic runs; in gradients, peaks are compressed so apparent N is larger than column N).</p>
+            <p><b>Resolution</b> <span class="eq">R<sub>s</sub> = 1.18 (t<sub>R2</sub> − t<sub>R1</sub>) / (w<sub>½,1</sub> + w<sub>½,2</sub>)</span>. R<sub>s</sub> ≥ 1.5 means baseline separation. Purnell equation: <span class="eq">R<sub>s</sub> = (√N / 4) · ((α − 1) / α) · (k / (1 + k))</span>.</p>
+            <p><b>Backpressure</b> <span class="eq">ΔP ∝ F · η · L / (d<sub>p</sub>² · ID²)</span>. Halving particle size quadruples pressure.</p>
           </details>
         </div>
       </div>
@@ -62,7 +107,9 @@ export function mount(el) {
 
   const ctl = el.querySelector('#ctl');
   const canvas = el.querySelector('#plot');
+  const pressCanvas = el.querySelector('#pressPlot');
   const whyEl = el.querySelector('#why');
+  const pinBtn = el.querySelector('#pinBtn');
 
   function buildControls() {
     let html = '';
@@ -75,18 +122,19 @@ export function mount(el) {
         continue;
       }
       const hidden = c.show && !c.show(p) ? ' style="display:none"' : '';
+      const cid = `ctl_${c.key}`;
       html += `<div data-wrap="${c.key}"${hidden}>`;
       if (c.type === 'range') {
-        html += `<label>${c.label} <span class="val" data-val="${c.key}"></span></label>
-                 <input type="range" data-key="${c.key}" min="${c.min}" max="${c.max}" step="${c.step}" value="${p[c.key]}">`;
+        html += `<label for="${cid}">${c.label} <span class="val" data-val="${c.key}"></span></label>
+                 <input id="${cid}" type="range" data-key="${c.key}" min="${c.min}" max="${c.max}" step="${c.step}" value="${p[c.key]}">`;
       } else if (c.type === 'select') {
-        html += `<label>${c.label}</label><select data-key="${c.key}">${c.options.map(([v, t]) => `<option value="${v}" ${v == p[c.key] ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+        html += `<label for="${cid}">${c.label}</label><select id="${cid}" data-key="${c.key}">${c.options.map(([v, t]) => `<option value="${v}" ${v == p[c.key] ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
       } else if (c.type === 'seg') {
         html += `<label>${c.label}</label><div class="seg">${c.options.map(([v, t]) => `<button data-key="${c.key}" data-v="${v}" class="${p[c.key] === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
       }
       html += '</div>';
     }
-    html += `</fieldset><div class="btn-row"><button class="btn" id="reset">Reset to defaults</button></div>`;
+    html += `</fieldset><div class="btn-row"><button class="btn" id="reset" style="width:100%">Reset to defaults</button></div>`;
     ctl.innerHTML = html;
     updateValues();
   }
@@ -102,7 +150,13 @@ export function mount(el) {
     }
   }
 
+  function syncPresetChips() {
+    for (const b of el.querySelectorAll('#presets button')) b.classList.toggle('on', b.dataset.preset === activePreset);
+  }
+
   function set(key, value) {
+    activePreset = null;
+    syncPresetChips();
     prevSim = sim;
     lastKey = key;
     p = { ...p, [key]: NUMERIC.has(key) ? Number(value) : value };
@@ -114,11 +168,46 @@ export function mount(el) {
     renderAll();
   }
 
+  el.querySelector('#presets').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-preset]'); if (!b) return;
+    const pr = PRESETS.find((x) => x.id === b.dataset.preset); if (!pr) return;
+    activePreset = pr.id;
+    syncPresetChips();
+    p = { ...pr.params };
+    sim = simulate(p);
+    prevSim = null;
+    lastKey = null;
+    buildControls();
+    renderAll();
+    whyEl.innerHTML = pr.why;
+  });
+
+  pinBtn.addEventListener('click', () => {
+    if (pinnedSim) {
+      pinnedSim = null;
+      pinBtn.classList.remove('active-pin');
+      pinBtn.textContent = 'Pin snapshot to compare';
+    } else {
+      pinnedSim = sim;
+      pinBtn.classList.add('active-pin');
+      pinBtn.textContent = 'Clear pinned snapshot';
+    }
+    drawPlot();
+    drawPressure();
+  });
+
   ctl.addEventListener('input', (e) => { const k = e.target.dataset.key; if (k) set(k, e.target.value); });
   ctl.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.id === 'reset') { p = { ...DEFAULTS }; sim = simulate(p); prevSim = null; buildControls(); renderAll(); whyEl.innerHTML = '<b>Reset.</b> Back to the starting method: a 20 to 90% acetonitrile gradient at pH 2.5.'; return; }
+    if (b.id === 'reset') {
+      activePreset = 'default';
+      syncPresetChips();
+      p = { ...DEFAULTS }; sim = simulate(p); prevSim = null; lastKey = null;
+      buildControls(); renderAll();
+      whyEl.innerHTML = PRESETS[0].why;
+      return;
+    }
     if (b.dataset.key) set(b.dataset.key, b.dataset.v);
   });
 
@@ -131,38 +220,50 @@ export function mount(el) {
   });
   canvas.addEventListener('mouseleave', () => { hoverT = null; drawPlot(); });
 
-  function plotBox(w) { return { left: 52, right: w - 48, width: w - 100, top: 16 }; }
+  function plotBox(w) { return { left: 52, right: w - 48, width: w - 100, top: 18 }; }
 
   function drawPlot() {
     const { ctx, w, h } = setupCanvas(canvas);
     const box = plotBox(w);
-    const bottom = h - 34, plotH = bottom - box.top;
+    const bottom = h - 32, plotH = bottom - box.top;
     const T = p.runTime;
     const n = 900;
-    const ys = [];
-    let yMax = 20;
-    for (let i = 0; i <= n; i++) { const t = (i / n) * T; const y = signalAt(sim, t); ys.push(y); yMax = Math.max(yMax, y); }
-    yMax *= 1.12;
+    const ys = [], pinYs = [];
+    let yMax = 25;
+    for (let i = 0; i <= n; i++) {
+      const t = (i / n) * T;
+      const y = signalAt(sim, t);
+      ys.push(y); yMax = Math.max(yMax, y);
+      if (pinnedSim) {
+        const py = signalAt(pinnedSim, t);
+        pinYs.push(py); yMax = Math.max(yMax, py);
+      }
+    }
+    yMax *= 1.14;
     const X = (t) => box.left + (t / T) * box.width;
     const Y = (y) => bottom - (y / yMax) * plotH;
 
     ctx.clearRect(0, 0, w, h);
-    ctx.font = '12px system-ui';
-    // Axes and grid.
-    ctx.strokeStyle = '#e5e7eb'; ctx.fillStyle = '#6b7280'; ctx.lineWidth = 1;
+    ctx.font = '11.5px system-ui';
+
+    // Grid & axes.
+    ctx.strokeStyle = '#e2e8f0'; ctx.fillStyle = '#64748b'; ctx.lineWidth = 1;
     const step = T <= 10 ? 1 : T <= 30 ? 2 : 5;
     for (let t = 0; t <= T + 1e-9; t += step) {
       ctx.beginPath(); ctx.moveTo(X(t), box.top); ctx.lineTo(X(t), bottom); ctx.stroke();
-      ctx.textAlign = 'center'; ctx.fillText(String(t), X(t), bottom + 16);
+      ctx.textAlign = 'center'; ctx.fillText(String(t), X(t), bottom + 15);
     }
     ctx.fillText('Time (min)', box.left + box.width / 2, h - 2);
-    ctx.save(); ctx.translate(12, box.top + plotH / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'center'; ctx.fillText(`Absorbance at ${p.lambda} nm (mAU)`, 0, 0); ctx.restore();
+    ctx.save(); ctx.translate(13, box.top + plotH / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'center'; ctx.fillText(`UV ${p.lambda} nm (mAU)`, 0, 0); ctx.restore();
     ctx.textAlign = 'right';
     const yStep = niceStep(yMax / 5);
-    for (let y = 0; y <= yMax; y += yStep) { ctx.fillText(String(Math.round(y)), box.left - 6, Y(y) + 4); }
+    for (let y = 0; y <= yMax; y += yStep) {
+      ctx.beginPath(); ctx.moveTo(box.left, Y(y)); ctx.lineTo(box.right, Y(y)); ctx.stroke();
+      ctx.fillText(String(Math.round(y)), box.left - 6, Y(y) + 4);
+    }
 
-    // Gradient %B trace on the right axis (what the column inlet sees).
-    ctx.strokeStyle = '#94a3b8'; ctx.setLineDash([5, 4]); ctx.beginPath();
+    // Gradient %B trace on right axis.
+    ctx.strokeStyle = '#cbd5e1'; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.2; ctx.beginPath();
     for (let i = 0; i <= 200; i++) {
       const t = (i / 200) * T;
       const phi = phiProgram(p, t - sim.geo.t0);
@@ -172,95 +273,179 @@ export function mount(el) {
     ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle = '#94a3b8'; ctx.textAlign = 'left';
     for (const v of [0, 50, 100]) ctx.fillText(v + '%', box.right + 6, bottom - (v / 100) * plotH + 4);
-    ctx.save(); ctx.translate(w - 6, box.top + plotH / 2); ctx.rotate(Math.PI / 2); ctx.textAlign = 'center'; ctx.fillText('% organic at detector (dashed)', 0, 0); ctx.restore();
+    ctx.save(); ctx.translate(w - 7, box.top + plotH / 2); ctx.rotate(Math.PI / 2); ctx.textAlign = 'center'; ctx.fillText('% organic at detector', 0, 0); ctx.restore();
 
     // Dead time marker.
-    ctx.strokeStyle = '#cbd5e1'; ctx.beginPath(); ctx.moveTo(X(sim.geo.t0), box.top); ctx.lineTo(X(sim.geo.t0), bottom); ctx.stroke();
-    ctx.fillStyle = '#64748b'; ctx.textAlign = 'left'; ctx.fillText('t₀', X(sim.geo.t0) + 3, box.top + 10);
+    ctx.strokeStyle = '#94a3b8'; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(X(sim.geo.t0), box.top); ctx.lineTo(X(sim.geo.t0), bottom); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = '#64748b'; ctx.textAlign = 'left'; ctx.fillText('t₀', X(sim.geo.t0) + 4, box.top + 11);
 
-    // Colored fill under each peak, then the signal.
+    // Pinned snapshot overlay (dashed amber-grey).
+    if (pinnedSim && pinYs.length) {
+      ctx.strokeStyle = '#d97706'; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.5; ctx.globalAlpha = 0.7; ctx.beginPath();
+      pinYs.forEach((y, i) => { const xx = X((i / n) * T); i ? ctx.lineTo(xx, Y(y)) : ctx.moveTo(xx, Y(y)); });
+      ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+    }
+
+    // Colored gradient fill under each peak, properly anchored to solventBaseline(p, t)!
     for (const pk of sim.peaks) {
       if (!pk.eluted) continue;
-      ctx.fillStyle = pk.compound.color + '33';
-      ctx.beginPath(); ctx.moveTo(X(pk.tR - 4 * pk.sigma), bottom);
-      for (let t = pk.tR - 4 * pk.sigma; t <= pk.tR + 4 * pk.sigma; t += pk.sigma / 10) {
-        ctx.lineTo(X(t), Y(pk.height * Math.exp(-0.5 * ((t - pk.tR) / pk.sigma) ** 2) + 0));
+      const baseAtApex = solventBaseline(p, pk.tR);
+      const grad = ctx.createLinearGradient(0, Y(baseAtApex + pk.height), 0, Y(baseAtApex));
+      grad.addColorStop(0, pk.compound.color + '55');
+      grad.addColorStop(1, pk.compound.color + '0d');
+      ctx.fillStyle = grad;
+      const t0 = Math.max(0, pk.tR - 4 * pk.sigma);
+      const t1 = Math.min(T, pk.tR + 4 * pk.sigma);
+      const stepT = Math.max(pk.sigma / 10, 0.004);
+      ctx.beginPath();
+      ctx.moveTo(X(t0), Y(solventBaseline(p, t0)));
+      for (let t = t0; t <= t1; t += stepT) {
+        const b = solventBaseline(p, t);
+        const v = pk.height * Math.exp(-0.5 * ((t - pk.tR) / pk.sigma) ** 2);
+        ctx.lineTo(X(t), Y(b + v));
       }
-      ctx.lineTo(X(pk.tR + 4 * pk.sigma), bottom); ctx.fill();
+      for (let t = t1; t >= t0; t -= stepT) {
+        ctx.lineTo(X(t), Y(solventBaseline(p, t)));
+      }
+      ctx.closePath();
+      ctx.fill();
     }
-    ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.6; ctx.beginPath();
+
+    // Crisp signal trace.
+    ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.9; ctx.beginPath();
     ys.forEach((y, i) => { const xx = X((i / n) * T); i ? ctx.lineTo(xx, Y(y)) : ctx.moveTo(xx, Y(y)); });
     ctx.stroke();
 
     // Peak labels.
-    ctx.font = '11px system-ui'; ctx.textAlign = 'center';
+    ctx.font = '600 11px system-ui'; ctx.textAlign = 'center';
     for (const pk of sim.peaks) {
       if (!pk.eluted) continue;
       ctx.fillStyle = pk.compound.color;
-      ctx.fillText(pk.compound.name, X(pk.tR), Math.max(box.top + 10, Y(signalAt(sim, pk.tR)) - 6));
+      ctx.fillText(pk.compound.name, X(pk.tR), Math.max(box.top + 11, Y(signalAt(sim, pk.tR)) - 7));
     }
 
-    // Still on the column warning.
+    // Uneluted warning.
     const stuck = sim.peaks.filter((pk) => !pk.eluted);
     if (stuck.length) {
       ctx.fillStyle = '#c2410c'; ctx.textAlign = 'right'; ctx.font = '600 12px system-ui';
-      ctx.fillText(`Still on the column: ${stuck.map((s) => s.compound.name).join(', ')} →`, box.right - 4, box.top + 12);
+      ctx.fillText(`Still on column: ${stuck.map((s) => s.compound.name).join(', ')} →`, box.right - 4, box.top + 12);
     }
 
-    // Hover annotation on the nearest peak.
-    if (hoverT != null) {
+    // Hover annotation on nearest peak.
+    if (hoverT != null && hoverT >= 0 && hoverT <= T) {
       const pk = sim.peaks.filter((q) => q.eluted).sort((a, b) => Math.abs(a.tR - hoverT) - Math.abs(b.tR - hoverT))[0];
-      if (pk && Math.abs(pk.tR - hoverT) < Math.max(0.4, 4 * pk.sigma)) {
-        const top = signalAt(sim, pk.tR);
-        const half = top - pk.height / 2;
+      if (pk && Math.abs(pk.tR - hoverT) < Math.max(0.45, 4 * pk.sigma)) {
+        const topY = signalAt(sim, pk.tR);
+        const halfY = topY - pk.height / 2;
         ctx.strokeStyle = pk.compound.color; ctx.lineWidth = 1.5;
         ctx.setLineDash([3, 3]);
-        ctx.beginPath(); ctx.moveTo(X(pk.tR), Y(top)); ctx.lineTo(X(pk.tR), bottom); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(X(pk.tR), Y(topY)); ctx.lineTo(X(pk.tR), bottom); ctx.stroke();
         ctx.beginPath(); ctx.moveTo(X(sim.geo.t0), bottom - 8); ctx.lineTo(X(pk.tR), bottom - 8); ctx.stroke();
         ctx.setLineDash([]);
-        ctx.beginPath(); ctx.moveTo(X(pk.tR - pk.w50 / 2), Y(half)); ctx.lineTo(X(pk.tR + pk.w50 / 2), Y(half)); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(X(pk.tR - pk.w50 / 2), Y(halfY)); ctx.lineTo(X(pk.tR + pk.w50 / 2), Y(halfY)); ctx.stroke();
+
+        const nEst = Math.round(5.54 * (pk.tR / pk.w50) ** 2).toLocaleString();
         const lines = [
           pk.compound.name,
           `Retention time tR = ${pk.tR.toFixed(2)} min`,
           `Retention factor k = ${pk.k.toFixed(2)} (stuck ${pk.k.toFixed(1)}× as long as moving)`,
           `Width at half height = ${(pk.w50 * 60).toFixed(1)} s`,
-          `Plates on this peak N ≈ ${Math.round(5.54 * (pk.tR / pk.w50) ** 2).toLocaleString()}`,
+          p.mode === 'gradient' ? `Apparent N ≈ ${nEst} (narrowed by gradient)` : `Plates on this peak N ≈ ${nEst}`,
           pk.compound.type === 'acid' ? `${Math.round(pk.fracNeutral * 100)}% neutral at pH ${p.pH.toFixed(1)} (pKa ${pk.compound.pKa})` : 'Neutral molecule: pH has little effect',
         ];
-        const bw = 290, bh = lines.length * 16 + 10;
+        const bw = 305, bh = lines.length * 16 + 14;
         let bx = X(pk.tR) + 12; if (bx + bw > box.right) bx = X(pk.tR) - bw - 12;
-        const by = box.top + 20;
-        ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.strokeStyle = pk.compound.color;
+        bx = Math.max(box.left + 4, bx);
+        const by = box.top + 18;
+        ctx.save();
+        ctx.shadowColor = 'rgba(15, 23, 42, 0.16)'; ctx.shadowBlur = 12; ctx.shadowOffsetY = 4;
+        ctx.fillStyle = 'rgba(255,255,255,0.97)'; ctx.strokeStyle = pk.compound.color; ctx.lineWidth = 1.5;
         ctx.fillRect(bx, by, bw, bh); ctx.strokeRect(bx, by, bw, bh);
-        ctx.textAlign = 'left'; ctx.fillStyle = '#111827';
-        lines.forEach((l, i) => { ctx.font = i ? '12px system-ui' : '600 12px system-ui'; ctx.fillText(l, bx + 8, by + 18 + i * 16); });
+        ctx.restore();
+        ctx.textAlign = 'left'; ctx.fillStyle = '#0f172a';
+        lines.forEach((l, i) => { ctx.font = i ? '12px system-ui' : '700 12.5px system-ui'; ctx.fillText(l, bx + 10, by + 19 + i * 16); });
       }
     }
   }
 
+  function drawPressure() {
+    const { ctx, w, h } = setupCanvas(pressCanvas);
+    const box = plotBox(w);
+    const top = 10, bottom = h - 18, plotH = bottom - top;
+    const T = p.runTime;
+    const n = 260;
+    const ps = [], pinPs = [];
+    let pMax = 120;
+    for (let i = 0; i <= n; i++) {
+      const t = (i / n) * T;
+      const pv = pressureAt(sim, t);
+      ps.push(pv); pMax = Math.max(pMax, pv);
+      if (pinnedSim) {
+        const pp = pressureAt(pinnedSim, t);
+        pinPs.push(pp); pMax = Math.max(pMax, pp);
+      }
+    }
+    pMax = Math.ceil((pMax * 1.15) / 20) * 20;
+    const X = (t) => box.left + (t / T) * box.width;
+    const Y = (bar) => bottom - (bar / pMax) * plotH;
+
+    ctx.clearRect(0, 0, w, h);
+    ctx.font = '10.5px system-ui';
+    ctx.strokeStyle = '#e2e8f0'; ctx.fillStyle = '#64748b'; ctx.lineWidth = 1;
+    const pStep = niceStep(pMax / 2.5);
+    for (let bar = 0; bar <= pMax; bar += pStep) {
+      ctx.beginPath(); ctx.moveTo(box.left, Y(bar)); ctx.lineTo(box.right, Y(bar)); ctx.stroke();
+      ctx.textAlign = 'right'; ctx.fillText(String(Math.round(bar)), box.left - 6, Y(bar) + 3.5);
+    }
+    ctx.save(); ctx.translate(13, top + plotH / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'center'; ctx.fillText('Pressure (bar)', 0, 0); ctx.restore();
+
+    if (pinnedSim && pinPs.length) {
+      ctx.strokeStyle = '#d97706'; ctx.setLineDash([4, 4]); ctx.lineWidth = 1.3; ctx.globalAlpha = 0.7; ctx.beginPath();
+      pinPs.forEach((v, i) => { const xx = X((i / n) * T); i ? ctx.lineTo(xx, Y(v)) : ctx.moveTo(xx, Y(v)); });
+      ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+    }
+
+    const pGrad = ctx.createLinearGradient(0, top, 0, bottom);
+    pGrad.addColorStop(0, 'rgba(37, 99, 235, 0.22)');
+    pGrad.addColorStop(1, 'rgba(37, 99, 235, 0.02)');
+    ctx.fillStyle = pGrad;
+    ctx.beginPath(); ctx.moveTo(X(0), bottom);
+    ps.forEach((v, i) => ctx.lineTo(X((i / n) * T), Y(v)));
+    ctx.lineTo(X(T), bottom); ctx.fill();
+
+    ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 1.8; ctx.beginPath();
+    ps.forEach((v, i) => { const xx = X((i / n) * T); i ? ctx.lineTo(xx, Y(v)) : ctx.moveTo(xx, Y(v)); });
+    ctx.stroke();
+  }
+
   function renderStats() {
-    const minRs = Math.min(...sim.sorted.filter((s) => s.rsNext != null && s.eluted).map((s) => s.rsNext));
+    const elutedWithNext = sim.sorted.filter((s, idx) => s.eluted && s.rsNext != null && sim.sorted[idx + 1]?.eluted);
+    const minRs = elutedWithNext.length ? Math.min(...elutedWithNext.map((s) => s.rsNext)) : Infinity;
     const P = sim.pressure;
-    const pClass = P > 600 ? 'bad' : P > 400 ? 'bad' : 'ok';
-    const pNote = P > 600 ? 'over UHPLC-only range' : P > 400 ? 'too high for many HPLCs' : 'fine';
+    const pClass = P > 400 ? 'bad' : 'ok';
+    const pNote = P > 600 ? 'UHPLC range' : P > 400 ? 'above 400 bar HPLC' : 'normal';
     el.querySelector('#stats').innerHTML = `
       <div class="stat"><div class="k">Dead time t₀</div><div class="v">${sim.geo.t0.toFixed(2)} min</div></div>
       <div class="stat"><div class="k">Column plates N</div><div class="v">${Math.round(sim.N).toLocaleString()}</div></div>
-      <div class="stat ${pClass}"><div class="k">Backpressure (${pNote})</div><div class="v">${Math.round(P)} bar</div></div>
+      <div class="stat ${pClass}"><div class="k">Peak pressure (${pNote})</div><div class="v">${Math.round(P)} bar</div></div>
       <div class="stat ${minRs >= 1.5 ? 'ok' : 'bad'}"><div class="k">Worst resolution</div><div class="v">${isFinite(minRs) ? minRs.toFixed(2) : '—'}</div></div>`;
-    el.querySelector('#legend').innerHTML = sim.peaks.map((pk) => `<span><span class="swatch" style="background:${pk.compound.color}"></span>${pk.compound.name}</span>`).join('');
+    el.querySelector('#legend').innerHTML = sim.peaks.map((pk) => `<span class="legend-item"><span class="swatch" style="background:${pk.compound.color}"></span>${pk.compound.name}</span>`).join('');
   }
 
   function renderTable() {
     el.querySelector('#results').innerHTML = `
       <tr><th>Compound</th><th>tR (min)</th><th>k</th><th>Width ½ (s)</th><th>Area</th><th>Rs to next</th></tr>
-      ${sim.sorted.map((pk) => `<tr>
-        <td><span class="swatch" style="background:${pk.compound.color}"></span>${pk.compound.name}</td>
-        <td>${pk.eluted ? pk.tR.toFixed(2) : `<span class="warn">&gt; ${p.runTime}</span>`}</td>
-        <td>${pk.k.toFixed(2)}</td>
-        <td>${(pk.w50 * 60).toFixed(1)}</td>
-        <td>${pk.eluted ? Math.round(pk.area) : '—'}</td>
-        <td class="${pk.rsNext != null && pk.rsNext < 1.5 ? 'warn' : ''}">${pk.rsNext != null ? pk.rsNext.toFixed(2) : ''}</td></tr>`).join('')}`;
+      ${sim.sorted.map((pk, idx) => {
+        const nextEluted = sim.sorted[idx + 1]?.eluted;
+        const showRs = pk.eluted && nextEluted && pk.rsNext != null;
+        return `<tr>
+          <td><span class="swatch" style="background:${pk.compound.color}"></span>${pk.compound.name}</td>
+          <td>${pk.eluted ? pk.tR.toFixed(2) : `<span class="warn">&gt; ${p.runTime}</span>`}</td>
+          <td>${pk.eluted ? pk.k.toFixed(2) : '—'}</td>
+          <td>${pk.eluted ? (pk.w50 * 60).toFixed(1) : '—'}</td>
+          <td>${pk.eluted ? Math.round(pk.area) : '—'}</td>
+          <td class="${showRs && pk.rsNext < 1.5 ? 'warn' : ''}">${showRs ? pk.rsNext.toFixed(2) : '—'}</td></tr>`;
+      }).join('')}`;
   }
 
   function renderWhy() {
@@ -268,16 +453,17 @@ export function mount(el) {
     whyEl.innerHTML = explain(lastKey, prevSim, sim);
   }
 
-  function renderAll() { drawPlot(); renderStats(); renderTable(); renderWhy(); }
+  function renderAll() { drawPlot(); drawPressure(); renderStats(); renderTable(); renderWhy(); }
 
   buildControls();
   renderAll();
-  const onResize = () => drawPlot();
+  const onResize = () => { drawPlot(); drawPressure(); };
   window.addEventListener('resize', onResize);
   return () => window.removeEventListener('resize', onResize);
 }
 
 function niceStep(x) {
+  if (x <= 0 || !isFinite(x)) return 10;
   const e = Math.pow(10, Math.floor(Math.log10(x)));
   const m = x / e;
   return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * e;
@@ -295,35 +481,39 @@ function explain(key, a, b) {
     case 'pctB':
     case 'gradStart':
     case 'gradEnd':
-      return `<b>Why:</b> the C18 chains are greasy, and so are these molecules. In mostly water, a greasy molecule would rather sit on the C18 than in the water, so it sticks. Organic solvent makes the mobile phase greasier too, so molecules happily leave the C18 and travel. More organic means less time stuck, so everything comes out sooner. ${caffLine} Notice that the more retained compounds move the most: each one has its own "S" sensitivity, which is why changing % organic can also change the spacing between peaks.`;
+      return `<b>Why:</b> the C18 chains are greasy, and so are these molecules. In mostly water, a greasy molecule prefers the C18 over water, so it sticks. Organic solvent makes the mobile phase greasier too, so molecules leave the C18 sooner. ${caffLine} Because each compound has its own sensitivity (S), changing % organic can also change peak spacing.`;
     case 'gradTime':
-      return `<b>Why:</b> a gradient raises the organic over time, so each compound sits stuck at the top of the column until the solvent gets strong enough to release it. A ${pb.gradTime > pa.gradTime ? 'longer, shallower' : 'shorter, steeper'} gradient means the solvent strength rises ${pb.gradTime > pa.gradTime ? 'more slowly, so peaks spread further apart (better resolution, longer run)' : 'faster, so peaks bunch together (shorter run, less resolution)'}. ${caffLine}`;
+      return `<b>Why:</b> a gradient raises % organic over time, so each compound waits near the inlet until the solvent gets strong enough to release it. A ${pb.gradTime > pa.gradTime ? 'longer, shallower' : 'shorter, steeper'} gradient raises solvent strength ${pb.gradTime > pa.gradTime ? 'more slowly, spreading peaks further apart (better resolution, longer run)' : 'faster, bunching peaks together (shorter run, less resolution)'}. ${caffLine}`;
     case 'mode':
       return pb.mode === 'gradient'
-        ? `<b>Why gradients exist:</b> with one fixed solvent, early peaks crowd together while late ones take forever and come out short and wide. A gradient starts weak to separate the early peaks, then gets stronger to push the sticky ones out as sharp peaks. Look at ibuprofen.`
-        : `<b>Isocratic</b> means one fixed solvent mix. It is simple and very reproducible, but notice how late peaks get wide and short, and ibuprofen may never come out. Each peak's width grows with its retention time because it has spent longer spreading out on the column.`;
+        ? `<b>Why gradients exist:</b> with one fixed solvent, early peaks crowd together while late ones take forever and come out short and wide. A gradient starts weak to separate early peaks, then ramps stronger to push sticky ones out sharp.`
+        : `<b>Isocratic</b> uses one fixed solvent mix. It is simple and reproducible, but late peaks grow wide and short, and very greasy compounds like ibuprofen may stay stuck on the column.`;
     case 'solvent':
-      return `<b>Why:</b> methanol is a weaker solvent than acetonitrile for reversed phase, so you need more of it for the same retention. ${caffLine} Methanol-water mixtures are also thicker (more viscous), so backpressure went from ${Math.round(a.pressure)} to ${Math.round(b.pressure)} bar. Methanol also absorbs UV below about 205 nm, so at low wavelengths the baseline climbs during a gradient.`;
+      return `<b>Why:</b> methanol is a weaker reversed-phase solvent than acetonitrile, so you need more of it for the same retention. ${caffLine} Methanol-water mixtures are also more viscous (look at the pressure hump below), shifting peak pressure from ${Math.round(a.pressure)} to ${Math.round(b.pressure)} bar. Methanol also absorbs UV below ~205 nm.`;
     case 'pH': {
       const aspA = byId(a, 'asp'), aspB = byId(b, 'asp');
-      return `<b>Why:</b> aspirin (pKa 3.5) and ibuprofen (pKa 4.4) are acids. Below their pKa they hold onto their proton and stay neutral and greasy, so they stick to C18. Above their pKa they lose the proton and become charged, and charged molecules prefer water. At pH ${fmt(pb.pH, 1)} aspirin is ${Math.round(aspB.fracNeutral * 100)}% neutral (was ${Math.round(aspA.fracNeutral * 100)}%), and its retention time ${dir(aspA.tR, aspB.tR)} to ${fmt(aspB.tR)} min. Caffeine and acetaminophen are neutral here, so they barely move. This is why methods buffer the water: a small pH drift near a pKa makes peaks wander.`;
+      return `<b>Why:</b> aspirin (pKa 3.5) and ibuprofen (pKa 4.4) are weak acids. Below their pKa they stay neutral and greasy, sticking to C18. Above their pKa they ionize and prefer water. At pH ${fmt(pb.pH, 1)} aspirin is ${Math.round(aspB.fracNeutral * 100)}% neutral (was ${Math.round(aspA.fracNeutral * 100)}%), and its t<sub>R</sub> ${dir(aspA.tR, aspB.tR)} to ${fmt(aspB.tR)} min. Neutral caffeine and acetaminophen barely move.`;
     }
     case 'flow':
-      return `<b>Why:</b> faster flow pushes the same column volume through sooner, so t₀ ${dir(a.geo.t0, b.geo.t0)} to ${fmt(b.geo.t0)} min and every peak moves with it. Pressure scales directly with flow: ${Math.round(a.pressure)} → ${Math.round(b.pressure)} bar. Plate count ${dir(a.N, b.N)} from ${Math.round(a.N).toLocaleString()} to ${Math.round(b.N).toLocaleString()}: there is a "sweet spot" flow where peaks are sharpest. Module 2 shows that curve (the van Deemter plot).`;
+      return `<b>Why:</b> ${pb.flow > pa.flow ? 'faster' : 'slower'} flow pushes the column volume through ${pb.flow > pa.flow ? 'sooner' : 'more slowly'}, so t₀ ${dir(a.geo.t0, b.geo.t0)} to ${fmt(b.geo.t0)} min. Pressure scales directly with flow: ${Math.round(a.pressure)} → ${Math.round(b.pressure)} bar. Plate count ${dir(a.N, b.N)} from ${Math.round(a.N).toLocaleString()} to ${Math.round(b.N).toLocaleString()} (see Module 2 for the van Deemter sweet spot).`;
     case 'length':
-      return `<b>Why:</b> a longer column has more places for molecules to stick and more chances to separate, so plate count ${dir(a.N, b.N)} to ${Math.round(b.N).toLocaleString()}. But resolution only grows with the square root of length, while run time and pressure (${Math.round(a.pressure)} → ${Math.round(b.pressure)} bar) grow in direct proportion. Doubling the length buys only about 40% more resolution.`;
+      return `<b>Why:</b> a ${pb.length > pa.length ? 'longer' : 'shorter'} column gives ${pb.length > pa.length ? 'more' : 'fewer'} plates (${Math.round(a.N).toLocaleString()} → ${Math.round(b.N).toLocaleString()}), while run time and pressure (${Math.round(a.pressure)} → ${Math.round(b.pressure)} bar) scale linearly. Resolution only grows with √L, so doubling length buys ~40% more resolution.`;
     case 'id':
-      return `<b>Why:</b> at the same flow rate, a narrower column has the liquid moving faster through a smaller tube, so peaks come out sooner and pressure rises (${Math.round(a.pressure)} → ${Math.round(b.pressure)} bar). That is why narrow columns use lower flows: 2.1 mm columns usually run around 0.2 to 0.4 mL/min. They also use far less solvent and give taller peaks for the same injection.`;
+      return `<b>Why:</b> at the same flow rate, a narrower tube pushes liquid faster, so peaks elute sooner and pressure jumps (${Math.round(a.pressure)} → ${Math.round(b.pressure)} bar). Narrow 2.1 mm columns normally run at 0.2–0.4 mL/min, saving solvent while giving taller peaks.`;
     case 'dp':
-      return `<b>Why:</b> molecules have to diffuse into and out of the pores of each particle. Small particles mean short trips, so all molecules of a compound stay closer together and peaks stay sharp: plates went from ${Math.round(a.N).toLocaleString()} to ${Math.round(b.N).toLocaleString()}. The price is pressure: the gaps between small particles are tiny, and pressure grows with 1/d², from ${Math.round(a.pressure)} to ${Math.round(b.pressure)} bar. That is why sub-2 µm columns need UHPLC pumps.`;
-    case 'temp':
-      return `<b>Why:</b> warmer liquid is thinner, so pressure dropped from ${Math.round(a.pressure)} to ${Math.round(b.pressure)} bar, and molecules diffuse faster, which helps keep peaks sharp. Warm molecules also have more energy to escape the C18, so retention ${dir(caffA.tR, caffB.tR, 'increases', 'drops')} a little. ${caffLine} This is why the column oven matters: a room that warms up by a few degrees in the afternoon will shift your retention times.`;
-    case 'injVol':
-      return `<b>Why:</b> peak area is proportional to the amount injected, so areas grew in proportion to volume. But the injection itself is a plug of liquid with a length. A big plug means the peak starts wide before the column even begins separating, so early, narrow peaks get wider and resolution can suffer. The first peak's width went from ${fmt(a.sorted[0].w50 * 60, 1)} to ${fmt(b.sorted[0].w50 * 60, 1)} s.`;
+      return `<b>Why:</b> smaller particles shorten diffusion trips inside pores, sharpening peaks: plates went from ${Math.round(a.N).toLocaleString()} to ${Math.round(b.N).toLocaleString()}. The trade-off is backpressure scaling with 1/d² (${Math.round(a.pressure)} → ${Math.round(b.pressure)} bar).`;
+    case 'temp': {
+      const warmer = pb.temp > pa.temp;
+      return `<b>Why:</b> ${warmer ? 'warmer liquid is thinner' : 'cooler liquid is thicker'}, so pressure ${dir(a.pressure, b.pressure, 'rose', 'dropped')} from ${Math.round(a.pressure)} to ${Math.round(b.pressure)} bar, and diffusion ${warmer ? 'speeds up' : 'slows down'}. ${warmer ? 'Warmer' : 'Cooler'} molecules ${warmer ? 'escape C18 more easily' : 'cling to C18 longer'}, so retention ${dir(caffA.tR, caffB.tR, 'increased', 'dropped')}. ${caffLine} That is why a stable column oven is essential.`;
+    }
+    case 'injVol': {
+      const bigger = pb.injVol > pa.injVol;
+      return `<b>Why:</b> peak area tracks total mass injected, so areas ${bigger ? 'grew' : 'shrank'} in proportion to volume. Because the injection itself is a liquid plug, a ${bigger ? 'larger plug widens' : 'smaller plug sharpens'} early narrow peaks: the first peak’s width went from ${fmt(a.sorted[0].w50 * 60, 1)} to ${fmt(b.sorted[0].w50 * 60, 1)} s.`;
+    }
     case 'lambda':
-      return `<b>Why:</b> a UV detector measures how much light the sample absorbs at one wavelength (Beer–Lambert law: absorbance = ε × path × concentration). Each compound absorbs best near its own wavelength: acetaminophen near 245 nm, caffeine near 273 nm, ibuprofen near 222 nm. The concentrations did not change, only how strongly each one shows up. Pick a wavelength where your compounds absorb and your solvents do not (acetonitrile is clear above about 190 nm, methanol above 205 nm).`;
+      return `<b>Why:</b> Beer–Lambert law (A = ε · path · concentration) depends on each compound’s wavelength spectrum: acetaminophen peaks near 245 nm, caffeine near 273 nm, ibuprofen near 222 nm. Concentrations did not change — only how strongly each compound absorbs at ${pb.lambda} nm.`;
     case 'runTime':
-      return `<b>Tip:</b> the run time only changes how much of the chromatogram you record. If a compound is still on the column at the end, it can come out in the <i>next</i> injection as a ghost peak.`;
+      return `<b>Tip:</b> run time only sets how long you record. Any compound still on the column when the run stops can elute during the <i>next</i> injection as a wide ghost peak.`;
     default:
       return '';
   }

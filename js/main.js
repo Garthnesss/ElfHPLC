@@ -12,6 +12,7 @@ const view = document.getElementById('view');
 const nav = document.getElementById('nav');
 const menuBtn = document.querySelector('.menu-btn');
 let cleanup = null;
+let renderSeq = 0;
 
 menuBtn.addEventListener('click', () => {
   const open = nav.classList.toggle('open');
@@ -19,14 +20,17 @@ menuBtn.addEventListener('click', () => {
 });
 
 async function render() {
+  const seq = ++renderSeq;
   const name = (location.hash.slice(1) || 'home').split('?')[0];
   const load = routes[name] || routes.home;
   if (typeof cleanup === 'function') cleanup();
   cleanup = null;
   view.innerHTML = '';
   nav.classList.remove('open');
+  menuBtn.setAttribute('aria-expanded', 'false');
   for (const a of nav.querySelectorAll('a')) a.classList.toggle('active', a.getAttribute('href') === '#' + name);
   const mod = await load();
+  if (seq !== renderSeq) return; // superseded by a newer navigation
   cleanup = mod.mount(view) || null;
   window.scrollTo(0, 0);
 }
