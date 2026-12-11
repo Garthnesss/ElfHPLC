@@ -4,6 +4,7 @@ import { COMPOUNDS, DEFAULTS, retentionFactor } from '../chem.js';
 import { setupCanvas } from '../plot.js';
 import { syncRangeFill } from '../ui.js';
 import { applyStudioEnv, makeGlowSprite } from '../scene-env.js';
+import { mountQuiz } from '../quiz-ui.js';
 
 const SHOWN = ['acet', 'caff', 'asp'];
 const PER = 75;               // molecules per compound
@@ -386,6 +387,7 @@ export function mount(el) {
   window.addEventListener('resize', resize);
 
   resize(); inject(); syncMeshes(); drawDetector();
+  mountQuiz(el, 'separation');
   raf = requestAnimationFrame(loop);
 
   return () => {

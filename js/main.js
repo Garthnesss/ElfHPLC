@@ -5,7 +5,11 @@ const routes = {
   column: () => import('./modules/column.js'),
   simulator: () => import('./modules/simulator.js'),
   instrument: () => import('./modules/instrument3d.js'),
+  calibration: () => import('./modules/calibration.js'),
+  bench: () => import('./modules/bench.js'),
   troubleshooting: () => import('./modules/troubleshooting.js'),
+  chemstation: () => import('./modules/chemstation.js'),
+  flowcell: () => import('./modules/flowcell3d.js'),
 };
 
 const view = document.getElementById('view');

@@ -4,6 +4,7 @@ import { DEFAULTS, simulate, vanDeemterCurve } from '../chem.js';
 import { setupCanvas } from '../plot.js';
 import { syncRangeFill } from '../ui.js';
 import { applyStudioEnv } from '../scene-env.js';
+import { mountQuiz } from '../quiz-ui.js';
 
 const SIZES = [1.8, 2.7, 3.5, 5, 10];
 const SIZE_COLORS = { 1.8: '#7c3aed', 2.7: '#2563eb', 3.5: '#0891b2', 5: '#16a34a', 10: '#d97706' };
@@ -326,7 +327,7 @@ export function mount(el) {
   flowEl.addEventListener('input', () => { p = { ...p, flow: Number(flowEl.value) }; drawVD(); renderStats(); });
   window.addEventListener('resize', resize);
 
-  updateOverlay(); resize(); renderStats(); raf = requestAnimationFrame(loop);
+  updateOverlay(); resize(); renderStats(); mountQuiz(el, 'column'); raf = requestAnimationFrame(loop);
   return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', resize); disposeEnv(); controls.dispose(); renderer.dispose(); };
 }
 

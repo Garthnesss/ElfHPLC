@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { applyStudioEnv, makeGlowSprite } from '../scene-env.js';
+import { mountQuiz } from '../quiz-ui.js';
 
 // Original generic modular HPLC stack, top to bottom. No vendor trade dress.
 const PARTS = [
@@ -276,7 +277,8 @@ export function mount(el) {
       <div class="label">What it does</div><p>${part.what}</p>
       <div class="label">Why it matters</div><p>${part.why}</p>
       <div class="label">Where you set it in ChemStation</div><p>${part.chem}</p>
-      <div class="label">When it goes wrong</div><p>${part.wrong}</p>`;
+      <div class="label">When it goes wrong</div><p>${part.wrong}</p>
+      ${part.id === 'detector' ? `<div class="btn-row" style="margin-top:12px"><a href="#flowcell" class="btn primary">Explore 3D UV Flow Cell &amp; Beer–Lambert →</a></div>` : ''}`;
   }
 
   partPills.addEventListener('click', (e) => {
@@ -346,6 +348,7 @@ export function mount(el) {
   select(PARTS.find((x) => x.id === 'pump'));
   camLerping = false;
   controls.target.set(0, 3.1, 0);
+  mountQuiz(el, 'instrument');
   raf = requestAnimationFrame(loop);
   return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', resize); disposeEnv(); controls.dispose(); renderer.dispose(); };
 }

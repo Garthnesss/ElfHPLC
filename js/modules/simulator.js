@@ -1,6 +1,53 @@
 import { simulate, signalAt, solventBaseline, pressureAt, phiProgram, DEFAULTS } from '../chem.js';
 import { setupCanvas } from '../plot.js';
 import { syncAllRanges } from '../ui.js';
+import { mountQuiz } from '../quiz-ui.js';
+
+const CHALLENGES = [
+  {
+    id: 'fast-hplc',
+    label: 'Challenge 1: Fast & Clean HPLC',
+    desc: 'Elute all 5 peaks in ≤ 10.0 min with baseline resolution (Rs ≥ 1.50) and standard HPLC pressure (≤ 350 bar).',
+    check: (sim) => {
+      const allOut = sim.peaks.every((p) => p.eluted);
+      const lastT = Math.max(...sim.peaks.map((p) => p.tR));
+      const minRs = Math.min(...sim.sorted.filter((s, i) => s.eluted && s.rsNext != null && sim.sorted[i + 1]?.eluted).map((s) => s.rsNext));
+      return [
+        { label: `All 5 eluted ≤ 10.0 min (${lastT.toFixed(1)} min)`, ok: allOut && lastT <= 10.0 },
+        { label: `Worst Rs ≥ 1.50 (${isFinite(minRs) ? minRs.toFixed(2) : '—'})`, ok: allOut && isFinite(minRs) && minRs >= 1.5 },
+        { label: `Pressure ≤ 350 bar (${Math.round(sim.pressure)} bar)`, ok: sim.pressure <= 350 },
+      ];
+    },
+  },
+  {
+    id: 'uhplc-6',
+    label: 'Challenge 2: Sub-6-Min UHPLC',
+    desc: 'Speed up the separation: all 5 peaks eluted in ≤ 6.0 min with worst Rs ≥ 1.50 (any pressure allowed).',
+    check: (sim) => {
+      const allOut = sim.peaks.every((p) => p.eluted);
+      const lastT = Math.max(...sim.peaks.map((p) => p.tR));
+      const minRs = Math.min(...sim.sorted.filter((s, i) => s.eluted && s.rsNext != null && sim.sorted[i + 1]?.eluted).map((s) => s.rsNext));
+      return [
+        { label: `All 5 eluted ≤ 6.0 min (${lastT.toFixed(1)} min)`, ok: allOut && lastT <= 6.0 },
+        { label: `Worst Rs ≥ 1.50 (${isFinite(minRs) ? minRs.toFixed(2) : '—'})`, ok: allOut && isFinite(minRs) && minRs >= 1.5 },
+      ];
+    },
+  },
+  {
+    id: 'acid-swap',
+    label: 'Challenge 3: Elution Order Swap',
+    desc: 'Make Aspirin elute BEFORE Caffeine (Aspirin tR < Caffeine tR) while keeping all 5 peaks eluted.',
+    check: (sim) => {
+      const allOut = sim.peaks.every((p) => p.eluted);
+      const asp = sim.peaks.find((p) => p.compound.id === 'asp');
+      const caff = sim.peaks.find((p) => p.compound.id === 'caff');
+      return [
+        { label: `Aspirin (${asp.tR.toFixed(2)}) < Caffeine (${caff.tR.toFixed(2)})`, ok: asp.tR < caff.tR },
+        { label: 'All 5 peaks eluted', ok: allOut },
+      ];
+    },
+  },
+];
 
 const PRESETS = [
   {
@@ -60,13 +107,23 @@ const NUMERIC = new Set(['pctB', 'gradStart', 'gradEnd', 'gradTime', 'pH', 'flow
 
 export function mount(el) {
   let p = { ...DEFAULTS };
+  let focusKey = null;
+  const qIdx = location.hash.indexOf('?');
+  if (qIdx !== -1) {
+    const sp = new URLSearchParams(location.hash.slice(qIdx + 1));
+    for (const [k, v] of sp.entries()) {
+      if (k === 'focus') { focusKey = v; continue; }
+      if (k in DEFAULTS) p[k] = NUMERIC.has(k) ? Number(v) : v;
+    }
+  }
   let sim = simulate(p);
   let pinnedSim = null;
   let darkScope = false;
   let hoverT = null;
   let lastKey = null;
   let prevSim = null;
-  let activePreset = 'default';
+  let activePreset = qIdx !== -1 ? null : 'default';
+  let activeChallenge = null;
 
   el.innerHTML = `
     <h1>Chromatogram lab</h1>
@@ -75,6 +132,13 @@ export function mount(el) {
       <span class="preset-label">Presets</span>
       ${PRESETS.map((pr) => `<button class="chip ${pr.id === activePreset ? 'on' : ''}" data-preset="${pr.id}">${pr.label}</button>`).join('')}
     </div>
+    <details class="panel challenge-bar" id="chalBox">
+      <summary><b>Method Challenges</b> <span class="hint">— test your method-development instincts</span></summary>
+      <div class="preset-bar" id="chalTabs" style="margin:10px 0 8px">
+        ${CHALLENGES.map((ch) => `<button class="chip" data-chal="${ch.id}">${ch.label}</button>`).join('')}
+      </div>
+      <div id="chalStatus"><p class="hint" style="margin:0">Pick a challenge above to see live pass/fail targets.</p></div>
+    </details>
     <div class="grid lab">
       <div class="panel controls" id="ctl"></div>
       <div>
@@ -82,6 +146,7 @@ export function mount(el) {
           <div class="ts-head" style="margin-bottom:8px">
             <div class="legend" id="legend" style="margin-top:0"></div>
             <div class="btn-row" style="margin-top:0">
+              <button class="btn" id="shareBtn" title="Copy a shareable link to this exact method">Copy share link</button>
               <button class="btn" id="scopeBtn" title="Toggle dark oscilloscope theme">Dark scope</button>
               <button class="btn" id="pinBtn" title="Lock current chromatogram as a dashed reference overlay">Pin snapshot to compare</button>
             </div>
@@ -192,7 +257,50 @@ export function mount(el) {
   });
 
   const scopeBtn = el.querySelector('#scopeBtn');
+  const shareBtn = el.querySelector('#shareBtn');
   const plotWrap = el.querySelector('#plotWrap');
+
+  shareBtn.addEventListener('click', async () => {
+    const sp = new URLSearchParams();
+    for (const [k, v] of Object.entries(p)) {
+      if (v !== DEFAULTS[k]) sp.set(k, String(v));
+    }
+    const qs = sp.toString();
+    const url = `${location.origin}${location.pathname}#simulator${qs ? '?' + qs : ''}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      shareBtn.textContent = 'Link copied!';
+    } catch {
+      location.hash = `simulator${qs ? '?' + qs : ''}`;
+      shareBtn.textContent = 'URL updated!';
+    }
+    setTimeout(() => { shareBtn.textContent = 'Copy share link'; }, 1800);
+  });
+
+  el.querySelector('#chalTabs').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-chal]'); if (!b) return;
+    activeChallenge = activeChallenge === b.dataset.chal ? null : b.dataset.chal;
+    for (const x of el.querySelectorAll('#chalTabs button')) x.classList.toggle('on', x.dataset.chal === activeChallenge);
+    renderChallenge();
+  });
+
+  function renderChallenge() {
+    const box = el.querySelector('#chalStatus');
+    if (!activeChallenge) {
+      box.innerHTML = `<p class="hint" style="margin:0">Pick a challenge above to see live pass/fail targets.</p>`;
+      return;
+    }
+    const ch = CHALLENGES.find((x) => x.id === activeChallenge);
+    const checks = ch.check(sim);
+    const won = checks.every((c) => c.ok);
+    box.innerHTML = `
+      <p style="margin:0 0 8px;font-size:13.5px">${ch.desc}</p>
+      <div class="challenge-goals">
+        ${checks.map((c) => `<span class="challenge-goal ${c.ok ? 'ok' : ''}">${c.ok ? '✓' : '○'} ${c.label}</span>`).join('')}
+        ${won ? `<span class="challenge-win">★ Challenge complete!</span>` : ''}
+      </div>`;
+  }
+
   scopeBtn.addEventListener('click', () => {
     darkScope = !darkScope;
     plotWrap.classList.toggle('plot-dark', darkScope);
@@ -481,10 +589,18 @@ export function mount(el) {
     whyEl.innerHTML = explain(lastKey, prevSim, sim);
   }
 
-  function renderAll() { drawPlot(); drawPressure(); renderStats(); renderTable(); renderWhy(); }
+  function renderAll() { drawPlot(); drawPressure(); renderStats(); renderTable(); renderWhy(); renderChallenge(); }
 
   buildControls();
   renderAll();
+  mountQuiz(el, 'simulator');
+  if (focusKey) {
+    const targetWrap = ctl.querySelector(`[data-wrap="${focusKey}"]`);
+    if (targetWrap) {
+      targetWrap.classList.add('ctl-highlight');
+      targetWrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
   const onResize = () => { drawPlot(); drawPressure(); };
   window.addEventListener('resize', onResize);
   return () => window.removeEventListener('resize', onResize);

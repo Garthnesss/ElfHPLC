@@ -39,21 +39,47 @@ const ART = {
     <path d="M18 64 L64 64 C70 64 74 30 80 30 C86 30 90 64 96 64 L172 64 C178 64 182 32 188 32 C194 32 198 64 204 64 L262 64" stroke="#94a3b8" stroke-opacity=".4" stroke-width="1.3" stroke-dasharray="4 4"/>
     <circle cx="136" cy="14" r="3.5" fill="#f97316"/>
   </svg>`,
-  soon: `<svg viewBox="0 0 280 82" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <path d="M36 58 L96 58 L138 28 L184 52 L244 24" stroke="#94a3b8" stroke-width="2" stroke-dasharray="5 5" stroke-linecap="round"/>
-    <circle cx="96" cy="58" r="3.5" fill="#cbd5e1"/><circle cx="138" cy="28" r="3.5" fill="#cbd5e1"/><circle cx="184" cy="52" r="3.5" fill="#cbd5e1"/>
+  cal: `<svg viewBox="0 0 280 82" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <line x1="48" y1="68" x2="238" y2="68" stroke="#475569" stroke-width="1.5"/>
+    <line x1="48" y1="14" x2="48" y2="68" stroke="#475569" stroke-width="1.5"/>
+    <line x1="52" y1="64" x2="226" y2="16" stroke="#10b981" stroke-width="2.2"/>
+    <circle cx="72" cy="58" r="3.5" fill="#34d399"/><circle cx="106" cy="49" r="3.5" fill="#34d399"/><circle cx="144" cy="39" r="3.5" fill="#34d399"/><circle cx="186" cy="27" r="3.5" fill="#34d399"/><circle cx="220" cy="18" r="3.5" fill="#34d399"/>
+    <circle cx="162" cy="34" r="4.5" fill="#f59e0b" stroke="#fff" stroke-width="1.5"/>
+  </svg>`,
+  bench: `<svg viewBox="0 0 280 82" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <rect x="28" y="16" width="102" height="50" rx="6" fill="#0f172a" stroke="#10b981" stroke-opacity=".5"/>
+    <path d="M38 56 L58 56 C62 56 64 28 68 28 C72 28 74 56 78 56 L120 56" stroke="#34d399" stroke-width="2" fill="none"/>
+    <rect x="150" y="16" width="102" height="50" rx="6" fill="#0f172a" stroke="#f59e0b" stroke-opacity=".5"/>
+    <path d="M160 56 L176 56 L180 34 L184 44 L188 26 L194 56 L242 56" stroke="#fbbf24" stroke-width="2" fill="none"/>
+  </svg>`,
+  chem: `<svg viewBox="0 0 280 82" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <rect x="36" y="16" width="60" height="50" rx="5" fill="#1e293b" stroke="#6366f1"/>
+    <rect x="110" y="16" width="60" height="50" rx="5" fill="#1e293b" stroke="#818cf8"/>
+    <rect x="184" y="16" width="60" height="50" rx="5" fill="#1e293b" stroke="#a5b4fc"/>
+    <line x1="96" y1="41" x2="110" y2="41" stroke="#818cf8" stroke-width="2"/>
+    <line x1="170" y1="41" x2="184" y2="41" stroke="#818cf8" stroke-width="2"/>
+    <circle cx="66" cy="41" r="6" fill="#6366f1"/><circle cx="140" cy="41" r="6" fill="#818cf8"/><circle cx="214" cy="41" r="6" fill="#a5b4fc"/>
+  </svg>`,
+  flow: `<svg viewBox="0 0 280 82" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <rect x="30" y="24" width="32" height="34" rx="4" fill="#1e293b" stroke="#a855f7"/>
+    <rect x="92" y="20" width="96" height="42" rx="10" fill="#0f172a" stroke="#38bdf8" stroke-opacity=".6"/>
+    <rect x="218" y="24" width="32" height="34" rx="4" fill="#1e293b" stroke="#38bdf8"/>
+    <line x1="62" y1="41" x2="92" y2="41" stroke="#c084fc" stroke-width="5"/>
+    <line x1="188" y1="41" x2="218" y2="41" stroke="#c084fc" stroke-opacity=".35" stroke-width="5"/>
+    <circle cx="125" cy="36" r="4" fill="#2a9d8f"/><circle cx="145" cy="44" r="4" fill="#2a9d8f"/><circle cx="160" cy="35" r="4" fill="#2a9d8f"/>
   </svg>`,
 };
 
 const MODULES = [
-  { n: 1, art: 'sep', accent: '#0ea5e9', href: '#separation', title: 'Why separation happens', q: 'Why do two compounds in the same vial come out at different times?', tag: '3D column animation' },
-  { n: 2, art: 'col', accent: '#0d9488', href: '#column', title: 'Inside the column', q: 'Why do smaller particles give sharper peaks but higher pressure?', tag: '3D bead + van Deemter' },
-  { n: '3–4', art: 'sim', accent: '#2563eb', href: '#simulator', title: 'Chromatogram lab', q: 'Why does more organic make everything elute sooner? What do k, N and resolution measure?', tag: 'Interactive simulator' },
-  { n: 5, art: 'inst', accent: '#7c3aed', href: '#instrument', title: 'The instrument, part by part', q: 'Why degas? Why a column oven? Why a specific wavelength?', tag: '3D instrument stack' },
-  { n: 6, art: 'soon', accent: '#64748b', title: 'From peak to number', q: 'Why does peak area track concentration, and why run standards?', tag: 'Coming soon' },
-  { n: 7, art: 'soon', accent: '#64748b', title: 'The why behind bench habits', q: 'Why filter, why match the sample solvent, why does pipetting error matter?', tag: 'Coming soon' },
+  { n: 1, art: 'sep', accent: '#0ea5e9', href: '#separation', title: 'Why separation happens', q: 'Why do two compounds in the same vial come out at different times?', tag: '3D column + quiz' },
+  { n: 2, art: 'col', accent: '#0d9488', href: '#column', title: 'Inside the column', q: 'Why do smaller particles give sharper peaks but higher pressure?', tag: '3D bead + quiz' },
+  { n: '3–4', art: 'sim', accent: '#2563eb', href: '#simulator', title: 'Chromatogram lab', q: 'Why does more organic make everything elute sooner? What do k, N and resolution measure?', tag: 'Simulator + challenges' },
+  { n: 5, art: 'inst', accent: '#7c3aed', href: '#instrument', title: 'The instrument, part by part', q: 'Why degas? Why a column oven? Why a specific wavelength?', tag: '3D stack + quiz' },
+  { n: 6, art: 'cal', accent: '#10b981', href: '#calibration', title: 'From peak to number', q: 'Why does peak area track concentration, and why run standards?', tag: 'Calibration + integration' },
+  { n: 7, art: 'bench', accent: '#059669', href: '#bench', title: 'The why behind bench habits', q: 'Why filter, why match the sample solvent, why does pipetting error matter?', tag: 'Side-by-side lab' },
   { n: 8, art: 'ts', accent: '#ea580c', href: '#troubleshooting', title: 'Troubleshooting', q: 'What causes high pressure, tailing, ghost peaks and drifting retention?', tag: '14 diagnostic cards' },
-  { n: 9, art: 'soon', accent: '#64748b', title: 'Connecting it to ChemStation', q: 'What does each method setting change physically?', tag: 'Coming soon' },
+  { n: 9, art: 'chem', accent: '#6366f1', href: '#chemstation', title: 'Connecting it to ChemStation', q: 'What does each method and integration setting change physically?', tag: 'Method map + integrator' },
+  { n: '5B', art: 'flow', accent: '#a855f7', href: '#flowcell', title: '3D UV Flow Cell', q: 'How do molecules dim the UV beam to create an absorbance peak?', tag: '3D Beer–Lambert lab' },
 ];
 
 export function mount(el) {
