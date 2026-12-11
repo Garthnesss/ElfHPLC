@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { COMPOUNDS, DEFAULTS, retentionFactor } from '../chem.js';
 import { setupCanvas } from '../plot.js';
+import { syncRangeFill } from '../ui.js';
+import { applyStudioEnv, makeGlowSprite } from '../scene-env.js';
 
 const SHOWN = ['acet', 'caff', 'asp'];
 const PER = 75;               // molecules per compound
@@ -66,6 +68,7 @@ export function mount(el) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x090f1e);
   scene.fog = new THREE.FogExp2(0x090f1e, 0.014);
+  const disposeEnv = applyStudioEnv(renderer, scene);
 
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
   const camTarget = new THREE.Vector3(0.5, 0, 0);
@@ -128,7 +131,8 @@ export function mount(el) {
     new THREE.CylinderGeometry(0.08, 0.08, 2.4, 12),
     new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.55 }),
   );
-  detGroup.add(detBody, detCore, detBeam);
+  const detGlow = makeGlowSprite(0x38bdf8, 3.2, 0.55);
+  detGroup.add(detBody, detCore, detBeam, detGlow);
   scene.add(detGroup);
 
   // Packing: porous silica beads coated in C18.
@@ -315,6 +319,7 @@ export function mount(el) {
   }
 
   function updateReadout() {
+    syncRangeFill(pctEl); syncRangeFill(spdEl);
     el.querySelector('#pctv').textContent = pctEl.value + '%';
     el.querySelector('#spdv').textContent = spdEl.value + '×';
     el.querySelector('#readout').innerHTML = groups.map((g) => {
@@ -386,7 +391,7 @@ export function mount(el) {
   return () => {
     cancelAnimationFrame(raf);
     window.removeEventListener('resize', resize);
-    controls.dispose(); renderer.dispose();
+    disposeEnv(); controls.dispose(); renderer.dispose();
   };
 }
 

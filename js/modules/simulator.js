@@ -1,5 +1,6 @@
 import { simulate, signalAt, solventBaseline, pressureAt, phiProgram, DEFAULTS } from '../chem.js';
 import { setupCanvas } from '../plot.js';
+import { syncAllRanges } from '../ui.js';
 
 const PRESETS = [
   {
@@ -61,6 +62,7 @@ export function mount(el) {
   let p = { ...DEFAULTS };
   let sim = simulate(p);
   let pinnedSim = null;
+  let darkScope = false;
   let hoverT = null;
   let lastKey = null;
   let prevSim = null;
@@ -80,11 +82,14 @@ export function mount(el) {
           <div class="ts-head" style="margin-bottom:8px">
             <div class="legend" id="legend" style="margin-top:0"></div>
             <div class="btn-row" style="margin-top:0">
+              <button class="btn" id="scopeBtn" title="Toggle dark oscilloscope theme">Dark scope</button>
               <button class="btn" id="pinBtn" title="Lock current chromatogram as a dashed reference overlay">Pin snapshot to compare</button>
             </div>
           </div>
-          <canvas class="plot" id="plot" style="height:330px"></canvas>
-          <canvas class="plot" id="pressPlot" style="height:96px;margin-top:4px"></canvas>
+          <div id="plotWrap">
+            <canvas class="plot" id="plot" style="height:330px"></canvas>
+            <canvas class="plot" id="pressPlot" style="height:96px;margin-top:4px"></canvas>
+          </div>
           <div class="stats" id="stats"></div>
           <div class="why" id="why"><b>Try this:</b> hover over any peak to inspect t<sub>R</sub>, k, and width. Click <b>Pin snapshot to compare</b>, then drag the <b>pH</b> slider from 2.5 up to 6 and watch aspirin and ibuprofen sprint ahead of the dashed snapshot.</div>
         </div>
@@ -127,6 +132,9 @@ export function mount(el) {
       if (c.type === 'range') {
         html += `<label for="${cid}">${c.label} <span class="val" data-val="${c.key}"></span></label>
                  <input id="${cid}" type="range" data-key="${c.key}" min="${c.min}" max="${c.max}" step="${c.step}" value="${p[c.key]}">`;
+        if (c.key === 'lambda') {
+          html += `<div class="uv-bar"></div><div class="uv-bar-labels"><span>190 (ACN)</span><span>205 (MeOH)</span><span>254 nm</span><span>320 nm</span></div>`;
+        }
       } else if (c.type === 'select') {
         html += `<label for="${cid}">${c.label}</label><select id="${cid}" data-key="${c.key}">${c.options.map(([v, t]) => `<option value="${v}" ${v == p[c.key] ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
       } else if (c.type === 'seg') {
@@ -148,6 +156,7 @@ export function mount(el) {
       if (wrap && c.show) wrap.style.display = c.show(p) ? '' : 'none';
       if (c.type === 'seg') for (const b of ctl.querySelectorAll(`button[data-key="${c.key}"]`)) b.classList.toggle('on', b.dataset.v === p[c.key]);
     }
+    syncAllRanges(ctl);
   }
 
   function syncPresetChips() {
@@ -180,6 +189,16 @@ export function mount(el) {
     buildControls();
     renderAll();
     whyEl.innerHTML = pr.why;
+  });
+
+  const scopeBtn = el.querySelector('#scopeBtn');
+  const plotWrap = el.querySelector('#plotWrap');
+  scopeBtn.addEventListener('click', () => {
+    darkScope = !darkScope;
+    plotWrap.classList.toggle('plot-dark', darkScope);
+    scopeBtn.classList.toggle('active-pin', darkScope);
+    scopeBtn.textContent = darkScope ? 'Light paper' : 'Dark scope';
+    drawPlot(); drawPressure();
   });
 
   pinBtn.addEventListener('click', () => {
@@ -244,10 +263,13 @@ export function mount(el) {
     const Y = (y) => bottom - (y / yMax) * plotH;
 
     ctx.clearRect(0, 0, w, h);
+    if (darkScope) { ctx.fillStyle = '#090f1e'; ctx.fillRect(0, 0, w, h); }
     ctx.font = '11.5px system-ui';
 
     // Grid & axes.
-    ctx.strokeStyle = '#e2e8f0'; ctx.fillStyle = '#64748b'; ctx.lineWidth = 1;
+    ctx.strokeStyle = darkScope ? 'rgba(148,163,184,0.14)' : '#e2e8f0';
+    ctx.fillStyle = darkScope ? '#94a3b8' : '#64748b';
+    ctx.lineWidth = 1;
     const step = T <= 10 ? 1 : T <= 30 ? 2 : 5;
     for (let t = 0; t <= T + 1e-9; t += step) {
       ctx.beginPath(); ctx.moveTo(X(t), box.top); ctx.lineTo(X(t), bottom); ctx.stroke();
@@ -312,9 +334,12 @@ export function mount(el) {
     }
 
     // Crisp signal trace.
-    ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.9; ctx.beginPath();
+    ctx.save();
+    if (darkScope) { ctx.shadowColor = 'rgba(56, 189, 248, 0.7)'; ctx.shadowBlur = 7; }
+    ctx.strokeStyle = darkScope ? '#38bdf8' : '#0f172a'; ctx.lineWidth = 1.9; ctx.beginPath();
     ys.forEach((y, i) => { const xx = X((i / n) * T); i ? ctx.lineTo(xx, Y(y)) : ctx.moveTo(xx, Y(y)); });
     ctx.stroke();
+    ctx.restore();
 
     // Peak labels.
     ctx.font = '600 11px system-ui'; ctx.textAlign = 'center';
@@ -390,8 +415,11 @@ export function mount(el) {
     const Y = (bar) => bottom - (bar / pMax) * plotH;
 
     ctx.clearRect(0, 0, w, h);
+    if (darkScope) { ctx.fillStyle = '#090f1e'; ctx.fillRect(0, 0, w, h); }
     ctx.font = '10.5px system-ui';
-    ctx.strokeStyle = '#e2e8f0'; ctx.fillStyle = '#64748b'; ctx.lineWidth = 1;
+    ctx.strokeStyle = darkScope ? 'rgba(148,163,184,0.14)' : '#e2e8f0';
+    ctx.fillStyle = darkScope ? '#94a3b8' : '#64748b';
+    ctx.lineWidth = 1;
     const pStep = niceStep(pMax / 2.5);
     for (let bar = 0; bar <= pMax; bar += pStep) {
       ctx.beginPath(); ctx.moveTo(box.left, Y(bar)); ctx.lineTo(box.right, Y(bar)); ctx.stroke();
@@ -413,7 +441,7 @@ export function mount(el) {
     ps.forEach((v, i) => ctx.lineTo(X((i / n) * T), Y(v)));
     ctx.lineTo(X(T), bottom); ctx.fill();
 
-    ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 1.8; ctx.beginPath();
+    ctx.strokeStyle = darkScope ? '#60a5fa' : '#2563eb'; ctx.lineWidth = 1.8; ctx.beginPath();
     ps.forEach((v, i) => { const xx = X((i / n) * T); i ? ctx.lineTo(xx, Y(v)) : ctx.moveTo(xx, Y(v)); });
     ctx.stroke();
   }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
+import { applyStudioEnv, makeGlowSprite } from '../scene-env.js';
 
 // Original generic modular HPLC stack, top to bottom. No vendor trade dress.
 const PARTS = [
@@ -93,6 +94,7 @@ export function mount(el) {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x090f1e);
+  const disposeEnv = applyStudioEnv(renderer, scene);
   const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
@@ -125,6 +127,8 @@ export function mount(el) {
 
   const pistons = [];
   let uvBeam = null;
+  let uvHalo = null;
+  let needle = null;
 
   for (const part of PARTS) {
     const g = new THREE.Group(); g.position.y = part.y; g.userData.baseY = part.y; stack.add(g);
@@ -187,8 +191,10 @@ export function mount(el) {
           const vc = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.09, 12), new THREE.MeshStandardMaterial({ color: vialColors[i] }));
           vc.position.set(vx, 0.11, 1.66); g.add(vc);
         }
+        needle = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.012, 0.36, 8), steelMat);
+        needle.position.set(-0.46, 0.25, 1.66); g.add(needle);
       } else if (part.id === 'detector') {
-        // Glowing UV beam inside optical window
+        // Glowing UV beam + optical halo inside window
         const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), new THREE.MeshBasicMaterial({ color: 0xc084fc }));
         lamp.position.set(-1.3, -0.05, 1.68); g.add(lamp);
         uvBeam = new THREE.Mesh(
@@ -196,9 +202,13 @@ export function mount(el) {
           new THREE.MeshBasicMaterial({ color: 0xa855f7, transparent: true, opacity: 0.75 }),
         );
         uvBeam.rotation.z = Math.PI / 2; uvBeam.position.set(-0.15, -0.05, 1.68); g.add(uvBeam);
+        uvHalo = makeGlowSprite(0xa855f7, 2.2, 0.65);
+        uvHalo.position.set(-1.3, -0.05, 1.78); g.add(uvHalo);
       } else if (part.id === 'oven') {
         box.material.transparent = true; box.material.opacity = 0.32;
         bay.visible = false;
+        const warmGlow = makeGlowSprite(0xfb7185, 3.6, 0.28);
+        warmGlow.position.set(0, 0, 1.2); g.add(warmGlow);
       }
 
       g.add(label(part.name, 0, part.id === 'oven' ? 0.36 : 0.3, 1.78, part.id === 'oven' ? 0.38 : 0.44));
@@ -305,11 +315,16 @@ export function mount(el) {
       const idx = order.indexOf(part.inside || part.id);
       part.group.position.y = part.group.userData.baseY + explodeT * idx * 0.9;
     }
-    // Animate pump pistons & UV beam subtly.
+    // Animate pump pistons, autosampler needle & UV beam.
     for (const pi of pistons) {
       pi.rod.position.x = pi.baseX + Math.sin(t * 28 + pi.phase) * 0.16;
     }
+    if (needle) {
+      const cyc = (t * 2.4) % 1;
+      needle.position.y = 0.28 - (cyc < 0.25 ? Math.sin((cyc / 0.25) * Math.PI) * 0.18 : 0);
+    }
     if (uvBeam) uvBeam.material.opacity = 0.55 + Math.sin(t * 18) * 0.22;
+    if (uvHalo) uvHalo.material.opacity = 0.5 + Math.sin(t * 18) * 0.2;
 
     tubeMesh.visible = dots.visible = explodeT < 0.05;
     for (let i = 0; i < ND; i++) {
@@ -332,7 +347,7 @@ export function mount(el) {
   camLerping = false;
   controls.target.set(0, 3.1, 0);
   raf = requestAnimationFrame(loop);
-  return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', resize); controls.dispose(); renderer.dispose(); };
+  return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', resize); disposeEnv(); controls.dispose(); renderer.dispose(); };
 }
 
 function label(text, x, y, z, size) {

@@ -547,7 +547,8 @@ export function mount(el) {
     const done = entries.length;
     const correct = entries.filter((e) => e.correct).length;
     const pct = done ? Math.round((correct / done) * 100) : 0;
-    scoreEl.innerHTML = `<b>Score: ${correct} / ${total}</b> <span class="hint">(${done} answered${done ? ` · ${pct}% right` : ''})</span>`;
+    scoreEl.innerHTML = `<b>Score: ${correct} / ${total}</b> <span class="hint">(${done} answered${done ? ` · ${pct}% right` : ''})</span>
+      <div class="ts-progress"><div style="width:${Math.round((done / total) * 100)}%"></div></div>`;
 
     const list = visibleCards();
     const unCount = CARDS.filter((c) => !progress.answered[c.id]).length;
@@ -647,15 +648,21 @@ export function mount(el) {
       faultYs.forEach((y, i) => { const xx = X((i / n) * T); i ? ctx.lineTo(xx, Y(y)) : ctx.moveTo(xx, Y(y)); });
       ctx.stroke();
 
-      // Label peaks cleanly inside bounds.
+      // Label peaks cleanly inside bounds with horizontal/vertical collision stagger.
       if (!faultSim.fault?.blankRun) {
         ctx.font = '600 10px system-ui'; ctx.textAlign = 'center';
-        for (const pk of faultSim.peaks) {
+        let lastLx = -999, lastLy = -999;
+        for (const pk of faultSim.sorted) {
           if (!pk.eluted) continue;
           const topY = signalAt(faultSim, pk.tR);
-          const lx = Math.min(right - 26, Math.max(left + 26, X(pk.tR)));
+          const lx = Math.min(right - 28, Math.max(left + 28, X(pk.tR)));
+          let ly = Math.max(top + 11, Y(topY) - 8);
+          if (Math.abs(lx - lastLx) < 58 && Math.abs(ly - lastLy) < 14) {
+            ly = Math.max(top + 11, lastLy - 13);
+          }
+          lastLx = lx; lastLy = ly;
           ctx.fillStyle = pk.compound.color;
-          ctx.fillText(pk.compound.name, lx, Math.max(top + 11, Y(topY) - 7));
+          ctx.fillText(pk.compound.name, lx, ly);
         }
       } else if (faultSim.fault?.ghostPeaks) {
         ctx.font = '600 11px system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = '#c2410c';

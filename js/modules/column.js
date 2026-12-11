@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { DEFAULTS, simulate, vanDeemterCurve } from '../chem.js';
 import { setupCanvas } from '../plot.js';
+import { syncRangeFill } from '../ui.js';
+import { applyStudioEnv } from '../scene-env.js';
 
 const SIZES = [1.8, 2.7, 3.5, 5, 10];
 const SIZE_COLORS = { 1.8: '#7c3aed', 2.7: '#2563eb', 3.5: '#0891b2', 5: '#16a34a', 10: '#d97706' };
@@ -60,6 +62,7 @@ export function mount(el) {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x090f1e);
+  const disposeEnv = applyStudioEnv(renderer, scene);
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
   const camGoalPos = new THREE.Vector3(0, 1.5, 9.2);
   let camLerping = false;
@@ -289,6 +292,7 @@ export function mount(el) {
       <div class="stat"><div class="k">Sharpest at</div><div class="v">${best.flow.toFixed(2)} mL/min</div></div>
       <div class="stat ${P > 400 ? 'bad' : 'ok'}"><div class="k">Pressure</div><div class="v">${Math.round(P)} bar</div></div>`;
     el.querySelector('#flowv').textContent = p.flow.toFixed(2) + ' mL/min';
+    syncRangeFill(flowEl);
     el.querySelector('#why').innerHTML = `<b>Why:</b> at ${p.flow.toFixed(2)} mL/min with ${p.dp} µm particles, the column gives about ${Math.round(sim.N).toLocaleString()} plates at ${Math.round(P)} bar. ` +
       (p.flow < best.flow * 0.6 ? 'You are below the sweet spot: molecules spend so long in the column that they spread out by plain diffusion (the blue B/u term).' :
         p.flow > best.flow * 1.6 ? 'You are above the sweet spot: the solvent rushes past before molecules can get out of the pores, so they lag and smear (the red C·u term).' :
@@ -323,7 +327,7 @@ export function mount(el) {
   window.addEventListener('resize', resize);
 
   updateOverlay(); resize(); renderStats(); raf = requestAnimationFrame(loop);
-  return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', resize); controls.dispose(); renderer.dispose(); };
+  return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', resize); disposeEnv(); controls.dispose(); renderer.dispose(); };
 }
 
 function randUnit() {
