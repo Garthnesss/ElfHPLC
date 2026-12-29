@@ -28,7 +28,9 @@ procedure and has run samples on Agilent ChemStation. The goal is the reasons be
 | `css/style.css` | All styles. Reuse `.panel`, `.controls`, `.why`, `.stats`, `.stage`, `.question`, `.lead` |
 | `js/main.js` | Hash router. Add a route here for a new module |
 | `js/chem.js` | The shared HPLC model (compounds, retention, van Deemter, pressure, detector) |
-| `js/plot.js` | `setupCanvas()` for crisp 2D canvas plots |
+| `js/plot.js` | `setupCanvas()` for crisp 2D canvas plots, `drawPeakLabels()` and `haloText()` for readable labels |
+| `js/glossary.js` | Plain-language definitions, shown under each module's intro. Add new terms here |
+| `docs/reviews/` | Reports from blind reviews |
 | `js/modules/home.js` | Module cards. Flip a card from "Coming soon" to a link when its module ships |
 | `js/modules/*.js` | One file per module. Each exports `mount(el)` and returns a cleanup function |
 

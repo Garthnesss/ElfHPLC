@@ -13,7 +13,14 @@ An interactive web app for learning **why** HPLC works, not just how to run it.
 5. **The instrument.** A clickable 3D HPLC stack with what each module does, why it matters, where you set it
    in ChemStation, and what goes wrong.
 
-Modules 6 to 9 and quizzes are planned in [docs/tasks.md](docs/tasks.md).
+   A linked **3D flow cell** page (5B) shows how a passing band dims the UV beam.
+6. **From peak to number.** Build a calibration line, read an unknown off it, and see how standards, pipetting
+   and integration limits change the result.
+7. **The why behind bench habits.** Filtering, degassing, solvent matching and equilibration, done and skipped.
+8. **Troubleshooting.** 14 faulty chromatograms to diagnose.
+9. **Connecting it to ChemStation.** What each method setting changes, and a live peak integrator.
+
+Modules 1 to 5 end with a quiz, and every module has a short glossary.
 
 ## Run it
 

@@ -1,28 +1,28 @@
 import { DEFAULTS, simulate, signalAt, pressureAt } from '../chem.js';
-import { setupCanvas } from '../plot.js';
+import { setupCanvas, drawPeakLabels } from '../plot.js';
 import { syncRangeFill } from '../ui.js';
 
 const HABITS = [
   {
     id: 'solvent',
     tab: 'Match sample solvent',
-    goodTitle: 'Did it: dissolved in mobile phase (35% ACN)',
-    badTitle: 'Skipped it: dissolved in 100% organic (ACN)',
-    why: '<b>Why match the sample solvent?</b> In a 35% ACN run, injecting a sample dissolved in 100% ACN creates a tiny slug of ultra-strong solvent at the head of the column. Weakly retained early peaks (like acetaminophen) get blasted forward in the middle of that slug, splitting or fronting before the solvent mixes. Late-eluting peaks still refocus onto the C18.',
+    goodTitle: 'Did it: 50 µL dissolved in mobile phase (35% ACN)',
+    badTitle: 'Skipped it: 50 µL dissolved in 100% organic (ACN)',
+    why: '<b>Why match the sample solvent?</b> In a 35% ACN run, injecting a sample dissolved in 100% ACN creates a tiny slug of ultra-strong solvent at the head of the column. Weakly retained early peaks (like acetaminophen) get blasted forward in the middle of that slug, splitting or fronting before the solvent mixes. The bigger the injection, the worse it gets. Late-eluting peaks still refocus onto the C18.',
     math: 'If the injection plug volume V<sub>inj</sub> is strong enough that k<sub>sample</sub> ≪ k<sub>mobile</sub>, the front of the band outruns the tail by Δt ≈ V<sub>inj</sub> / F before dilution.',
-    base: { ...DEFAULTS, mode: 'isocratic', pctB: 35, runTime: 16 },
-    badFault: { fronting: 1.6, earlyOnly: true, split: { offset: -0.18, ratio: 0.48, earlyOnly: true } },
+    base: { ...DEFAULTS, mode: 'isocratic', pctB: 35, runTime: 16, injVol: 50 },
+    badFault: { fronting: 1.6, earlyOnly: true, split: { offset: -0.13, ratio: 0.48, earlyOnly: true } },
   },
   {
     id: 'degas',
     tab: 'Degas mobile phase',
     goodTitle: 'Did it: degassed mobile phase + active degasser',
     badTitle: 'Skipped it: dissolved air bubbles in pump & flow cell',
-    why: '<b>Why degas?</b> Water and acetonitrile hold dissolved air. Mixing them releases heat and shrinks total volume, pushing gas out of solution. Inside the pump head, compressible bubbles cause rhythmic pressure ripples; downstream in the low-pressure UV flow cell, tiny bubbles scatter light and fire razor-thin spikes across your baseline.',
+    why: '<b>Why degas?</b> Water and acetonitrile hold dissolved air. The mixture cannot hold as much air as the two separate liquids did, so blending them pushes gas out of solution. Inside the pump head, compressible bubbles cause rhythmic pressure ripples; downstream in the low-pressure UV flow cell, tiny bubbles scatter light and fire razor-thin spikes across your baseline.',
     math: 'Henry’s law: gas solubility drops when pressure falls from ~100 bar in the column down to ~1 bar in the detector flow cell, nucleating microbubbles.',
     base: { ...DEFAULTS, runTime: 16 },
     badFault: {
-      pressureRipple: { amp: 28, period: 0.45 },
+      pressureRipple: { amp: 28, period: 0.2 },
       spikes: [
         { t: 2.4, height: 170, width: 0.025 },
         { t: 6.8, height: 140, width: 0.02 },
@@ -38,8 +38,8 @@ const HABITS = [
     tab: 'Filter samples & buffer',
     goodTitle: 'Did it: 0.22 µm filtered (steady pressure)',
     badTitle: 'Skipped it: unfiltered (frit plugging over 50 runs)',
-    why: '<b>Why filter?</b> HPLC inlet frits have pores around 0.5–2 µm, and 1.8 µm UHPLC frits are even tighter (0.2 µm). Unfiltered dust, precipitated salts, or bacteria in old buffer gradually plug those pores. One injection looks harmless, but over 50 runs backpressure creeps up until the pump trips its 400 bar limit.',
-    math: 'Darcy’s law through a fouling frit: ΔP<sub>frit</sub> ∝ 1 / r<sub>pore</sub>⁴. Blocking half the open pores more than quadruples the frit’s pressure drop.',
+    why: '<b>Why filter?</b> HPLC inlet frits have pores around 0.5–2 µm, and 1.8 µm UHPLC frits are even tighter (0.2 µm). Unfiltered dust, precipitated salts, or bacteria in old buffer gradually plug those pores. One injection looks harmless, but over 50 runs backpressure creeps up until it reaches the pump’s 400 bar limit. Then the pump shuts down and the rest of the sequence is lost.',
+    math: 'If half the frit’s pores are blocked, the same flow must squeeze through the other half, so the frit’s pressure drop doubles. If the pores narrow instead, it is far worse: resistance goes as 1 / r<sub>pore</sub>⁴, so pores at half their radius need 16 times the pressure.',
     base: { ...DEFAULTS, dp: 2.7, runTime: 14 },
     showCreep: true,
   },
@@ -49,15 +49,23 @@ const HABITS = [
     goodTitle: 'Did it: flushed 10 column volumes at 20% B',
     badTitle: 'Skipped it: injected before column returned to 20% B',
     why: '<b>Why equilibrate before a gradient?</b> At the end of the previous run, the column was full of 90% ACN. If you inject the next sample before flushing 5–10 column volumes of starting 20% ACN through the column, the first peaks experience a stronger mobile phase and elute noticeably earlier — ruining retention time reproducibility on Injection #1.',
-    math: 'Equilibration volume V<sub>eq</sub> ≈ 5–10 × V<sub>m</sub> + V<sub>dwell</sub>. For a 150×4.6 mm column (V<sub>m</sub> ≈ 1.6 mL), 1.0 mL/min needs ~10 minutes.',
+    math: 'Equilibration volume V<sub>eq</sub> ≈ 5–10 × V<sub>m</sub> + V<sub>dwell</sub>. For a 150×4.6 mm column (V<sub>m</sub> ≈ 1.6 mL), that is 8–16 mL plus the ~1 mL dwell volume: about 9–17 minutes at 1.0 mL/min.',
     base: { ...DEFAULTS, runTime: 16 },
     badParams: { ...DEFAULTS, gradStart: 42, runTime: 16 },
   },
 ];
 
+// Unfiltered samples: pressure multiplier after n injections, and the injection where the pump gives up.
+const PUMP_LIMIT = 400;
+const creepMult = (n) => 1 + ((n - 1) / 49) * 1.45;
+function tripInjection(baseP) {
+  for (let n = 1; n <= 50; n++) if (baseP * creepMult(n) > PUMP_LIMIT) return n;
+  return Infinity;
+}
+
 export function mount(el) {
   let activeId = 'solvent';
-  let injCount = 25;
+  let injCount = 10;
   let playing = false;
   let raf = 0;
   let lastT = performance.now();
@@ -84,13 +92,17 @@ export function mount(el) {
 
   const host = el.querySelector('#habitHost');
 
+  // After the pump trips there is no flow, so the detector records nothing.
+  function creepParams(h, n, goodSim) {
+    return { ...h.base, fault: { pressureMult: creepMult(n), blankRun: n >= tripInjection(goodSim.pressure) } };
+  }
+
   function renderHabit() {
     const h = HABITS.find((x) => x.id === activeId);
     const goodSim = simulate(h.base);
     let badParams = h.badParams ? { ...h.badParams } : { ...h.base, fault: h.badFault || {} };
     if (h.showCreep) {
-      const mult = 1 + ((injCount - 1) / 49) * 1.45; // 1.0x -> 2.45x over 50 injections
-      badParams = { ...h.base, fault: { pressureMult: mult } };
+      badParams = creepParams(h, injCount, goodSim);
     }
     const badSim = simulate(badParams);
 
@@ -144,8 +156,7 @@ export function mount(el) {
         injCount = Number(sEl.value);
         host.querySelector('#injVal').textContent = `Injection #${injCount} of 50`;
         syncRangeFill(sEl);
-        const mult = 1 + ((injCount - 1) / 49) * 1.45;
-        const bSim = simulate({ ...h.base, fault: { pressureMult: mult } });
+        const bSim = simulate(creepParams(h, injCount, goodSim));
         drawChrom(host.querySelector('#badPlot'), bSim, goodSim);
         drawCreep(host.querySelector('#creepPlot'), goodSim.pressure, injCount);
       });
@@ -180,7 +191,7 @@ export function mount(el) {
     ctx.font = '10.5px system-ui'; ctx.strokeStyle = '#e2e8f0'; ctx.fillStyle = '#64748b'; ctx.lineWidth = 1;
     for (let t = 0; t <= T; t += 4) {
       ctx.beginPath(); ctx.moveTo(X(t), top); ctx.lineTo(X(t), bottom); ctx.stroke();
-      ctx.textAlign = 'center'; ctx.fillText(t + 'm', X(t), bottom + 14);
+      ctx.textAlign = 'center'; ctx.fillText(t ? `${t} min` : '0', Math.min(X(t), right - 14), bottom + 14);
     }
 
     if (refSim && refYs.length) {
@@ -193,13 +204,15 @@ export function mount(el) {
     ys.forEach((y, i) => { const xx = X((i / n) * T); i ? ctx.lineTo(xx, Y(y)) : ctx.moveTo(xx, Y(y)); });
     ctx.stroke();
 
-    ctx.font = '600 10px system-ui'; ctx.textAlign = 'center';
-    for (const pk of sim.sorted) {
-      if (!pk.eluted) continue;
-      ctx.fillStyle = pk.compound.color;
-      const lx = Math.min(right - 22, Math.max(left + 22, X(pk.tR)));
-      ctx.fillText(pk.compound.name, lx, Math.max(top + 10, Y(signalAt(sim, pk.tR)) - 6));
+    if (sim.fault?.blankRun) {
+      ctx.fillStyle = '#b91c1c'; ctx.font = '600 13px system-ui'; ctx.textAlign = 'center';
+      ctx.fillText('Pump stopped at 400 bar. No flow, no data.', left + pw / 2, top + ph / 2);
+      return;
     }
+    ctx.font = '600 10.5px system-ui';
+    drawPeakLabels(ctx, sim.sorted.filter((pk) => pk.eluted).map((pk) => ({
+      text: pk.compound.name, x: X(pk.tR), y: Y(signalAt(sim, pk.tR)), color: pk.compound.ink,
+    })), { left, right, top });
   }
 
   function drawPress(canvas, sim) {
@@ -207,7 +220,7 @@ export function mount(el) {
     const { ctx, w, h } = setupCanvas(canvas);
     const left = 42, right = w - 12, top = 8, bottom = h - 16;
     const T = sim.params.runTime;
-    const n = 220;
+    const n = 1200; // enough points to draw every pump stroke
     const ps = []; let pMax = 120;
     for (let i = 0; i <= n; i++) { const pv = pressureAt(sim, (i / n) * T); ps.push(pv); pMax = Math.max(pMax, pv); }
     pMax = Math.ceil((pMax * 1.15) / 20) * 20;
@@ -227,7 +240,9 @@ export function mount(el) {
     const { ctx, w, h } = setupCanvas(canvas);
     const left = 48, right = w - 16, top = 14, bottom = h - 26;
     const pw = right - left, ph = bottom - top;
-    const pMax = Math.max(460, baseP * 2.6);
+    const pMax = 460;
+    const trip = tripInjection(baseP);
+    const lastN = Math.min(50, trip);
     const X = (n) => left + ((n - 1) / 49) * pw;
     const Y = (p) => bottom - (p / pMax) * ph;
 
@@ -249,18 +264,26 @@ export function mount(el) {
 
     // Unfiltered creep line
     ctx.strokeStyle = '#ea580c'; ctx.lineWidth = 2.2; ctx.beginPath();
-    for (let n = 1; n <= 50; n++) {
-      const p = baseP * (1 + ((n - 1) / 49) * 1.45);
+    for (let n = 1; n <= lastN; n++) {
+      const p = Math.min(PUMP_LIMIT, baseP * creepMult(n));
       n === 1 ? ctx.moveTo(X(n), Y(p)) : ctx.lineTo(X(n), Y(p));
     }
     ctx.stroke();
 
-    const curP = baseP * (1 + ((currentInj - 1) / 49) * 1.45);
-    ctx.fillStyle = curP > 400 ? '#dc2626' : '#ea580c';
+    if (trip <= 50) {
+      ctx.setLineDash([3, 3]); ctx.strokeStyle = '#b91c1c'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(X(trip), Y(PUMP_LIMIT)); ctx.lineTo(X(trip), Y(0)); ctx.lineTo(X(50), Y(0)); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    const stopped = currentInj >= trip;
+    const curP = stopped ? 0 : baseP * creepMult(currentInj);
+    ctx.fillStyle = stopped ? '#b91c1c' : '#ea580c';
     ctx.beginPath(); ctx.arc(X(currentInj), Y(curP), 6, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = stopped ? '#b91c1c' : '#c2410c';
     ctx.textAlign = 'right'; ctx.font = '600 11px system-ui';
-    ctx.fillText(`Unfiltered: ${Math.round(curP)} bar`, right - 6, top + 12);
+    ctx.fillText(stopped ? `Unfiltered: pump shut down at injection #${trip}` : `Unfiltered: ${Math.round(curP)} bar`, right - 6, top + 12);
   }
 
   function loop(now) {
@@ -310,8 +333,7 @@ export function mount(el) {
         host.querySelector('#injVal').textContent = `Injection #${nInt} of 50`;
         const hObj = HABITS.find((x) => x.id === 'filter');
         const gSim = simulate(hObj.base);
-        const mult = 1 + ((nInt - 1) / 49) * 1.45;
-        drawChrom(host.querySelector('#badPlot'), simulate({ ...hObj.base, fault: { pressureMult: mult } }), gSim);
+        drawChrom(host.querySelector('#badPlot'), simulate(creepParams(hObj, nInt, gSim)), gSim);
         drawCreep(host.querySelector('#creepPlot'), gSim.pressure, nInt);
       }
     }

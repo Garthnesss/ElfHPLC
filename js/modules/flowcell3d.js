@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
-import { COMPOUNDS } from '../chem.js';
+import { COMPOUNDS, absorptivity } from '../chem.js';
 import { setupCanvas } from '../plot.js';
 import { syncAllRanges } from '../ui.js';
-import { applyStudioEnv, makeGlowSprite } from '../scene-env.js';
+import { applyStudioEnv, makeGlowSprite, makeLabel, fitWidth } from '../scene-env.js';
 
 export function mount(el) {
   let compoundId = 'caff';
@@ -17,11 +17,11 @@ export function mount(el) {
     <p class="question">How does a UV detector turn molecules in the flow cell into a chromatogram peak?</p>
     <p class="lead">As an eluting band sweeps through the 10 mm quartz flow cell, molecules absorb UV light at your chosen wavelength. Watch the transmitted beam (right) dim as the band passes, then brighten back up — and see why wavelength matters.</p>
 
-    <div class="grid lab">
+    <div class="grid lab live">
       <div class="panel controls">
         <label for="fcComp">Compound passing through cell</label>
         <select id="fcComp">
-          ${COMPOUNDS.map((c) => `<option value="${c.id}" ${c.id === compoundId ? 'selected' : ''}>${c.name} (λmax ${c.lambdaMax} nm)</option>`).join('')}
+          ${COMPOUNDS.map((c) => `<option value="${c.id}" ${c.id === compoundId ? 'selected' : ''}>${c.name} (main band ${c.lambdaMax} nm)</option>`).join('')}
         </select>
 
         <label for="fcLambda">Detector wavelength <span class="val" id="fcLambdaV">${lambda} nm</span></label>
@@ -41,11 +41,11 @@ export function mount(el) {
         <p class="hint" style="margin-top:10px">Drag to rotate the cutaway cell · <a href="#instrument">← Back to 3D Instrument</a></p>
       </div>
 
-      <div>
-        <div class="stage" id="stage" style="height:400px">
+      <div class="live-main">
+        <div class="stage live-first" id="stage" style="height:400px">
           <div class="overlay" id="fcOv">Deuterium lamp (left) → Quartz flow cell (10 mm) → Photodiode (right)</div>
         </div>
-        <div class="panel" style="margin-top:14px">
+        <div class="panel live-rest" style="margin-top:14px">
           <h3>Live Absorbance (AU) &amp; Transmittance (%T)</h3>
           <canvas class="plot" id="fcPlot" style="height:200px"></canvas>
           <div class="why" id="fcWhy"></div>
@@ -76,12 +76,13 @@ export function mount(el) {
   camera.position.set(0, 3.2, 10.5);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
+  controls.minDistance = 4; controls.maxDistance = 30;
 
   scene.add(new THREE.HemisphereLight(0xbae6fd, 0x0f172a, 0.7));
   const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(5, 8, 7); scene.add(sun);
 
   const steelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.25 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.5, roughness: 0.35 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.35, roughness: 0.4 });
 
   // Lamp housing (left)
   const lampBox = new THREE.Mesh(new THREE.BoxGeometry(1.6, 2.0, 1.8), darkMat);
@@ -99,6 +100,8 @@ export function mount(el) {
   pdSensor.rotation.z = Math.PI / 2; pdSensor.position.set(3.85, 0, 0); scene.add(pdSensor);
   const pdGlow = makeGlowSprite(0x38bdf8, 2.0, 0.65);
   pdGlow.position.set(3.7, 0, 0); scene.add(pdGlow);
+
+  scene.add(makeLabel('UV lamp', -4.6, 1.5, 0, 0.42), makeLabel('Flow cell', 0, 1.5, 0, 0.42), makeLabel('Photodiode', 4.6, 1.5, 0, 0.42));
 
   // Cutaway quartz flow cell body (Z-flow channel)
   const CELL_LEN = 4.6;
@@ -131,6 +134,7 @@ export function mount(el) {
   const NM = 90;
   const molMat = new THREE.MeshStandardMaterial({ color: 0x2a9d8f, emissive: 0x2a9d8f, emissiveIntensity: 0.4 });
   const molMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.095, 10, 8), molMat, NM);
+  molMesh.frustumCulled = false;
   scene.add(molMesh);
   const mols = Array.from({ length: NM }, (_, i) => ({
     x: -CELL_LEN / 2 + (i / NM) * CELL_LEN,
@@ -141,13 +145,9 @@ export function mount(el) {
   const CYCLE = 8.0; // seconds per peak sweep
   function getCompound() { return COMPOUNDS.find((c) => c.id === compoundId); }
 
-  function epsAt(c, lam) {
-    return c.eps * Math.exp(-Math.pow(lam - c.lambdaMax, 2) / (2 * 28 * 28)) + 0.04 * c.eps;
-  }
-
   function absorbanceAt(t) {
     const c = getCompound();
-    const e = epsAt(c, lambda);
+    const e = absorptivity(c, lambda);
     const z = (t - CYCLE * 0.45) / 0.85;
     const peakShape = Math.exp(-0.5 * z * z);
     return e * conc * 0.95 * peakShape; // peak AU ~ 0.1 .. 2.0
@@ -155,7 +155,7 @@ export function mount(el) {
 
   function updateText() {
     const c = getCompound();
-    const e = epsAt(c, lambda);
+    const e = absorptivity(c, lambda);
     const peakA = e * conc * 0.95;
     const minT = Math.pow(10, -peakA) * 100;
     el.querySelector('#fcLambdaV').textContent = `${lambda} nm`;
@@ -166,14 +166,17 @@ export function mount(el) {
     molMat.emissive.set(c.color);
 
     el.querySelector('#fcStats').innerHTML = `
-      <div class="stat"><div class="k">Relative ε(${lambda} nm)</div><div class="v">${(e / c.eps * 100).toFixed(0)}%</div></div>
+      <div class="stat"><div class="k">ε at ${lambda} nm vs main band</div><div class="v">${(e / c.eps * 100).toFixed(0)}%</div></div>
       <div class="stat"><div class="k">Peak absorbance</div><div class="v">${peakA.toFixed(2)} AU</div></div>
       <div class="stat ${minT < 15 ? 'bad' : 'ok'}"><div class="k">Min light transmitted</div><div class="v">${minT.toFixed(1)}% T</div></div>`;
 
     const diff = Math.abs(lambda - c.lambdaMax);
-    el.querySelector('#fcWhy').innerHTML = `<b>Why:</b> ${c.name} absorbs strongest at <b>${c.lambdaMax} nm</b>. At <b>${lambda} nm</b>, ` +
-      (diff <= 10 ? `you are right on its absorption peak (${(e / c.eps * 100).toFixed(0)}% of max ε), so the transmitted beam dims sharply down to ${minT.toFixed(1)}% T!` :
-        `you are ${diff} nm away from λmax, so ε drops to ${(e / c.eps * 100).toFixed(0)}% and the molecule lets ${(minT).toFixed(1)}% of the UV light pass right through.`);
+    const pct = `${(e / c.eps * 100).toFixed(0)}%`;
+    const through = `${minT.toFixed(1)}%`;
+    el.querySelector('#fcWhy').innerHTML = `<b>Why:</b> ${c.name} has its main absorption band at <b>${c.lambdaMax} nm</b>. ` +
+      (e / c.eps > 1.05 ? `At <b>${lambda} nm</b> it absorbs even more (${pct} of that band), because far-UV light is absorbed by almost any molecule with a ring or double bond. More signal sounds good, but solvents and impurities absorb here too, so the baseline drifts and you can no longer tell compounds apart. That is why methods usually use the main band.` :
+        diff <= 10 ? `At <b>${lambda} nm</b> you are right on it (${pct}), so only ${through} of the light gets through at the peak’s top.` :
+          `At <b>${lambda} nm</b> you are ${diff} nm away, so it absorbs only ${pct} as strongly and ${through} of the light still gets through at the peak’s top.`);
   }
 
   function drawPlot() {
@@ -181,7 +184,7 @@ export function mount(el) {
     const left = 48, right = w - 48, top = 14, bottom = h - 28;
     const pw = right - left, ph = bottom - top;
     const c = getCompound();
-    const peakA = Math.max(0.5, epsAt(c, lambda) * conc * 0.95 * 1.15);
+    const peakA = Math.max(0.5, absorptivity(c, lambda) * conc * 0.95 * 1.15);
     const X = (t) => left + (t / CYCLE) * pw;
     const YA = (a) => bottom - (a / peakA) * ph;
     const YT = (pct) => bottom - (pct / 100) * ph;
@@ -281,7 +284,7 @@ export function mount(el) {
   el.querySelector('#fcPause').addEventListener('click', (e) => { paused = !paused; e.target.textContent = paused ? 'Play' : 'Pause'; });
   window.addEventListener('resize', resize);
 
-  resize(); updateText();
+  resize(); fitWidth(camera, camera.position, controls.target, 6.2); updateText();
   raf = requestAnimationFrame(loop);
   return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', resize); disposeEnv(); controls.dispose(); renderer.dispose(); };
 }

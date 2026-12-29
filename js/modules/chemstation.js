@@ -1,5 +1,5 @@
 import { DEFAULTS, simulate, signalAt } from '../chem.js';
-import { setupCanvas } from '../plot.js';
+import { setupCanvas, haloText } from '../plot.js';
 import { syncAllRanges } from '../ui.js';
 
 const SECTIONS = [
@@ -8,7 +8,7 @@ const SECTIONS = [
     items: [
       {
         id: 'flow', name: 'Flow rate', simKey: 'flow',
-        phys: 'Sets mobile phase velocity u through the column. Higher flow drops dead time t₀ and raises pressure linearly, while shifting you along the van Deemter curve.',
+        phys: 'Sets mobile phase velocity u through the column. Higher flow drops dead time t₀ and raises pressure linearly, while shifting you along the van Deemter curve. Peak areas shrink as flow rises, because each band spends less time in the detector.',
         where: 'Pump panel → Flow (mL/min).',
         watch: 'Never jump straight to high flow on a cold column; ramp flow gradually so pressure stays below the column’s limit.',
       },
@@ -54,7 +54,7 @@ const SECTIONS = [
     items: [
       {
         id: 'temp', name: 'Temperature (°C)', simKey: 'temp',
-        phys: 'Controls mobile-phase viscosity (lowering pressure when warm) and speeds up adsorption/desorption kinetics, shifting retention ~1–2% earlier per °C.',
+        phys: 'Controls mobile-phase viscosity (lowering pressure when warm) and shifts the balance toward the liquid: sticking to C18 releases heat, so warmth works against it. Retention drops ~1–2% per °C.',
         where: 'Column Comp. → Left / Right Temperature.',
         watch: 'Keep both sides matched and wait for the ready tolerance before starting a sequence.',
       },
@@ -84,7 +84,13 @@ const SECTIONS = [
         id: 'slope', name: 'Slope sensitivity', simKey: null,
         phys: 'Sets how steep the signal rise must be before the integrator marks peak start and peak end. Too low integrates baseline noise; too high clips wide peaks early.',
         where: 'Integration → Slope Sensitivity.',
-        watch: 'Test it on the interactive chromatogram below!',
+        watch: 'Test it on the chromatogram below: lower it until noise gets picked up, then raise it until a small peak disappears.',
+      },
+      {
+        id: 'pwidth', name: 'Peak width', simKey: null,
+        phys: 'Tells the integrator how wide a real peak is, so it averages over about that time and ignores faster wiggles. Too narrow follows noise; too wide smears neighboring peaks into one.',
+        where: 'Integration → Peak Width.',
+        watch: 'Set it close to the width at half height of your narrowest real peak.',
       },
       {
         id: 'reject', name: 'Area & Height reject', simKey: null,
@@ -98,9 +104,9 @@ const SECTIONS = [
 
 export function mount(el) {
   let activeItem = SECTIONS[0].items[0];
-  let slopeSens = 45;   // mAU/min threshold
+  let slopeSens = 50;   // mAU/min threshold
   let areaReject = 40;  // mAU·s
-  let heightReject = 8; // mAU
+  let heightReject = 4; // mAU
 
   const integSim = simulate({
     ...DEFAULTS,
@@ -138,7 +144,8 @@ export function mount(el) {
 
     <div class="panel" style="margin-top:16px">
       <h2>Live Integration Events Playground</h2>
-      <p class="hint">This chromatogram has 5 real peaks plus baseline noise and 2 small impurity blips. Adjust <b>Slope sensitivity</b>, <b>Area reject</b>, and <b>Height reject</b> to see which peaks get integrated (teal) vs ignored (grey).</p>
+      <p class="hint">This chromatogram has 5 real peaks plus baseline noise and 2 small, wide impurity peaks (near 4.9 and 13.7 min). Teal peaks go into the report; grey marks were found but rejected.</p>
+      <div class="why" id="integWhy" aria-live="polite"></div>
       <div class="grid lab" style="margin-top:12px">
         <div class="controls">
           <label for="slopeEl">Slope sensitivity <span class="val" id="slopeV"></span></label>
@@ -160,7 +167,8 @@ export function mount(el) {
 
   function renderInfo() {
     const it = activeItem;
-    const link = it.simKey ? `#simulator?focus=${it.simKey}` : null;
+    // % organic is only shown in isocratic mode.
+    const link = it.simKey ? `#simulator?${it.simKey === 'pctB' ? 'mode=isocratic&' : ''}focus=${it.simKey}` : null;
     csInfo.innerHTML = `
       <h3>${it.name}</h3>
       <div class="label">What it changes physically</div><p>${it.phys}</p>
@@ -169,46 +177,69 @@ export function mount(el) {
       ${link ? `<div class="btn-row" style="margin-top:14px"><a href="${link}" class="btn primary">Open in Chromatogram Lab →</a></div>` : ''}`;
   }
 
-  function detectPeaks() {
-    const T = integSim.params.runTime;
-    const N = 640;
-    const dt = T / N;
-    const ys = [];
-    for (let i = 0; i <= N; i++) ys.push(signalAt(integSim, i * dt));
+  // Trace, plus a copy averaged over ~0.05 min (what "peak width" does in a real integrator).
+  const T = integSim.params.runTime;
+  const DT = 0.005; // min
+  const ys = [];
+  for (let i = 0; i <= Math.round(T / DT); i++) ys.push(signalAt(integSim, i * DT));
+  const SM = 5; // points each side
+  const smooth = ys.map((_, i) => {
+    let s = 0, n = 0;
+    for (let j = Math.max(0, i - SM); j <= Math.min(ys.length - 1, i + SM); j++) { s += ys[j]; n++; }
+    return s / n;
+  });
+  const slopeAt = (i) => (smooth[Math.min(ys.length - 1, i + SM)] - smooth[Math.max(0, i - SM)]) / (2 * SM * DT);
 
-    // Simple slope-triggered peak finder
+  // A peak starts when the signal climbs faster than the threshold. It ends when the fall flattens
+  // out, or at the valley where the next climb starts.
+  function detectPeaks() {
     const found = [];
-    let inPeak = false, startI = 0;
-    for (let i = 1; i < N; i++) {
-      const slope = (ys[i] - ys[i - 1]) / dt;
-      if (!inPeak && slope > slopeSens) {
-        inPeak = true;
-        startI = Math.max(0, i - 2);
-      } else if (inPeak) {
-        const backFlat = Math.abs(slope) < slopeSens * 0.35 && ys[i] < ys[startI] + 3;
-        if (backFlat || i === N - 1) {
-          inPeak = false;
-          const endI = i;
-          if (endI - startI < 3) continue;
-          let maxH = 0, maxI = startI, areaMin = 0;
-          const y0 = ys[startI], y1 = ys[endI];
-          for (let j = startI; j <= endI; j++) {
-            const frac = (j - startI) / (endI - startI);
-            const base = y0 + (y1 - y0) * frac;
-            const h = Math.max(0, ys[j] - base);
-            if (h > maxH) { maxH = h; maxI = j; }
-            if (j > startI) {
-              const prevBase = y0 + (y1 - y0) * ((j - 1 - startI) / (endI - startI));
-              areaMin += 0.5 * (Math.max(0, ys[j - 1] - prevBase) + h) * dt;
-            }
-          }
-          const area = areaMin * 60;
-          const accepted = area >= areaReject && maxH >= heightReject;
-          found.push({ startI, endI, maxI, tR: maxI * dt, area, height: maxH, accepted });
-        }
+    let start = -1, falling = false;
+    const close = (end) => {
+      let maxI = start, height = 0, area = 0;
+      const y0 = smooth[start], y1 = smooth[end];
+      for (let j = start; j <= end; j++) {
+        const v = smooth[j] - (y0 + (y1 - y0) * (j - start) / Math.max(1, end - start));
+        area += v * DT * 60;
+        if (v > height) { height = v; maxI = j; }
+      }
+      if (end - start >= 4) found.push({ startI: start, endI: end, maxI, tR: maxI * DT, area, height, accepted: area >= areaReject && height >= heightReject });
+      start = -1; falling = false;
+    };
+    for (let i = 1; i < ys.length; i++) {
+      const d = slopeAt(i);
+      if (start < 0) {
+        if (d > slopeSens) start = i;
+      } else if (d < -slopeSens) {
+        falling = true;
+      } else if (falling && d > slopeSens) {
+        close(i); start = i;
+      } else if (falling ? d > -slopeSens : d <= 0 && smooth[i] <= smooth[start]) {
+        close(i);
       }
     }
-    return { ys, dt, T, N, found };
+    if (start >= 0) close(ys.length - 1);
+    return found;
+  }
+
+  // Name what the current settings did, using the known positions of the real peaks.
+  function explainInteg(found) {
+    const has = (t) => found.some((q) => q.accepted && Math.abs(q.tR - t) < 0.25);
+    const real = integSim.peaks.filter((q) => has(q.tR)).length;
+    const blips = integSim.fault.ghostPeaks.filter((g) => has(g.tR)).length;
+    const rejected = found.filter((q) => !q.accepted).length;
+    const extra = found.filter((q) => q.accepted).length - real - blips;
+    if (extra > 0) return `<b>Why:</b> ${extra} piece${extra > 1 ? 's' : ''} of baseline noise went into the report. The slope setting is low enough that ordinary wiggles count as peaks, and the reject limits are too low to throw them out.`;
+    if (real < 5) return `<b>Why:</b> ${5 - real} real peak${real < 4 ? 's are' : ' is'} missing from the report, because the reject limits are higher than ${real < 4 ? 'they are' : 'it is'}. That is why a reject limit must stay below your smallest standard.`;
+    const noise = rejected > 6 ? ` At ${slopeSens} mAU/min ordinary wiggles trigger it too: ${rejected} extra bumps were found, and only the reject limits keep them out.` : '';
+    if (blips === 2) return `<b>Why:</b> all 5 real peaks and both impurities are in the report. The one at 13.7 min rises so gently that only a low slope setting catches it.${noise}`;
+    const wideSeen = found.some((q) => Math.abs(q.tR - 13.7) < 0.25);
+    const wide = slopeSens <= 15 ? 'is chopped into small pieces by the noise, because the integrator reacts to every wiggle'
+      : !wideSeen ? `rises too gently to trigger ${slopeSens} mAU/min`
+      : slopeSens > 30 ? `rises so gently that at ${slopeSens} mAU/min only its steepest part counts, which falls below the reject limits`
+      : 'was found, but is below the reject limits';
+    if (has(4.9)) return `<b>Why:</b> all 5 real peaks and the impurity at 4.9 min are in the report. The wider one at 13.7 min ${wide}.${noise}`;
+    return `<b>Why:</b> only the 5 real peaks are in the report. The two impurities ${slopeSens > 75 ? `rise too gently for ${slopeSens} mAU/min` : 'are below the reject limits'}. That is fine if you do not care about them, and a problem if you are testing purity.${noise}`;
   }
 
   function drawInteg() {
@@ -217,19 +248,20 @@ export function mount(el) {
     el.querySelector('#heightV').textContent = `${heightReject}`;
     syncAllRanges(el);
 
-    const { ys, dt, T, N, found } = detectPeaks();
+    const found = detectPeaks();
+    el.querySelector('#integWhy').innerHTML = explainInteg(found);
     const accCount = found.filter((p) => p.accepted).length;
     const rejCount = found.length - accCount;
     el.querySelector('#integStats').innerHTML = `
       <div class="stat ok"><div class="k">Integrated peaks</div><div class="v">${accCount}</div></div>
-      <div class="stat"><div class="k">Rejected blips</div><div class="v">${rejCount}</div></div>`;
+      <div class="stat"><div class="k">Found but rejected</div><div class="v">${rejCount}</div></div>`;
 
     const { ctx, w, h } = setupCanvas(integCanvas);
     const left = 44, right = w - 14, top = 16, bottom = h - 28;
     const pw = right - left, ph = bottom - top;
     let yMax = Math.max(40, ...ys) * 1.14;
     const X = (t) => left + (t / T) * pw;
-    const Y = (y) => bottom - (y / yMax) * ph;
+    const Y = (y) => bottom - 10 - (y / yMax) * (ph - 10); // room for noise below zero
 
     ctx.clearRect(0, 0, w, h);
     ctx.font = '11px system-ui'; ctx.strokeStyle = '#e2e8f0'; ctx.fillStyle = '#64748b'; ctx.lineWidth = 1;
@@ -238,31 +270,36 @@ export function mount(el) {
       ctx.textAlign = 'center'; ctx.fillText(String(t), X(t), bottom + 14);
     }
 
-    // Shade integrated (teal) vs rejected (grey) peaks
-    for (const pk of found) {
-      ctx.fillStyle = pk.accepted ? 'rgba(13, 148, 136, 0.28)' : 'rgba(148, 163, 184, 0.25)';
-      ctx.beginPath();
-      ctx.moveTo(X(pk.startI * dt), Y(ys[pk.startI]));
-      for (let j = pk.startI; j <= pk.endI; j++) ctx.lineTo(X(j * dt), Y(ys[j]));
+    ctx.fillText('Time (min)', left + pw / 2, h - 1);
+
+    // Rejected finds: a faint tick under the axis line, no label.
+    ctx.fillStyle = '#94a3b8';
+    for (const pk of found) if (!pk.accepted) ctx.fillRect(X(pk.tR) - 1, bottom - 7, 2, 7);
+
+    // Integrated peaks: shaded, with start and end marks.
+    const good = found.filter((pk) => pk.accepted);
+    for (const pk of good) {
+      const x0 = X(pk.startI * DT), x1 = X(pk.endI * DT);
+      ctx.fillStyle = 'rgba(13, 148, 136, 0.28)';
+      ctx.beginPath(); ctx.moveTo(x0, Y(smooth[pk.startI]));
+      for (let j = pk.startI; j <= pk.endI; j++) ctx.lineTo(X(j * DT), Y(ys[j]));
       ctx.closePath(); ctx.fill();
-
-      // Baseline tick marks
-      ctx.strokeStyle = pk.accepted ? '#0d9488' : '#94a3b8';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(X(pk.startI * dt), Y(ys[pk.startI]) - 6); ctx.lineTo(X(pk.startI * dt), Y(ys[pk.startI]) + 6);
-      ctx.moveTo(X(pk.endI * dt), Y(ys[pk.endI]) - 6); ctx.lineTo(X(pk.endI * dt), Y(ys[pk.endI]) + 6);
-      ctx.stroke();
-
-      ctx.fillStyle = pk.accepted ? '#0f766e' : '#64748b';
-      ctx.font = '600 10px system-ui'; ctx.textAlign = 'center';
-      ctx.fillText(pk.tR.toFixed(1) + 'm', X(pk.tR), Math.max(top + 10, Y(ys[pk.maxI]) - 7));
+      ctx.strokeStyle = '#0d9488'; ctx.lineWidth = 1.5;
+      for (const [x, i] of [[x0, pk.startI], [x1, pk.endI]]) {
+        ctx.beginPath(); ctx.moveTo(x, Y(smooth[i]) - 6); ctx.lineTo(x, Y(smooth[i]) + 6); ctx.stroke();
+      }
     }
 
     // Main trace
-    ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.7; ctx.beginPath();
-    ys.forEach((y, i) => { const xx = X(i * dt); i ? ctx.lineTo(xx, Y(y)) : ctx.moveTo(xx, Y(y)); });
+    ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.5; ctx.beginPath();
+    ys.forEach((y, i) => { const xx = X(i * DT); i ? ctx.lineTo(xx, Y(y)) : ctx.moveTo(xx, Y(y)); });
     ctx.stroke();
+
+    // With dozens of accepted noise bumps, label only the tallest.
+    ctx.fillStyle = '#0f766e'; ctx.font = '600 10.5px system-ui'; ctx.textAlign = 'center';
+    for (const pk of [...good].sort((p, q) => q.height - p.height).slice(0, 7)) {
+      haloText(ctx, `${pk.tR.toFixed(1)} min`, X(pk.tR), Math.max(top + 10, Y(ys[pk.maxI]) - 7));
+    }
   }
 
   el.querySelector('#csMap').addEventListener('click', (e) => {

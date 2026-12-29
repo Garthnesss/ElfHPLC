@@ -50,3 +50,27 @@ export function makeGlowSprite(colorHex, size = 1.6, opacity = 0.7) {
   sp.scale.set(size, size, 1);
   return sp;
 }
+
+// Move a camera goal back along its line of sight until halfWidth fits across the view (phones).
+export function fitWidth(camera, goalPos, target, halfWidth) {
+  const d = goalPos.distanceTo(target) || 1;
+  const need = halfWidth / (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect);
+  if (need > d) goalPos.sub(target).multiplyScalar(need / d).add(target);
+  return goalPos;
+}
+
+// Rounded text label that always faces the camera.
+export function makeLabel(text, x, y, z, size) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 96;
+  const g = c.getContext('2d');
+  g.font = '600 46px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const w = Math.min(490, g.measureText(text).width + 44);
+  g.fillStyle = 'rgba(11, 17, 32, 0.82)';
+  g.beginPath(); g.roundRect((512 - w) / 2, 10, w, 76, 18); g.fill();
+  g.strokeStyle = 'rgba(148, 163, 184, 0.35)'; g.lineWidth = 3; g.stroke();
+  g.fillStyle = '#f8fafc'; g.fillText(text, 256, 50);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false }));
+  s.position.set(x, y, z); s.scale.set(size * 5.33, size, 1); s.renderOrder = 10;
+  return s;
+}

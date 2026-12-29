@@ -1,10 +1,10 @@
 import { DEFAULTS, simulate } from '../chem.js';
-import { setupCanvas } from '../plot.js';
+import { setupCanvas, haloText } from '../plot.js';
 import { syncAllRanges } from '../ui.js';
 
 const STD_DEFAULTS = [10, 25, 50, 100, 200]; // µg/mL
 const WHY_TOPICS = {
-  beer: `<b>Beer–Lambert law:</b> absorbance is proportional to concentration (A = ε · b · c). As a peak flows through the UV cell, integrating absorbance over time sums up every molecule that passed through — so total <b>peak area</b> scales linearly with concentration.`,
+  beer: `<b>Beer–Lambert law:</b> absorbance is proportional to concentration (A = ε · b · c). As a peak flows through the UV cell, adding up absorbance over time gives the <b>peak area</b>, which scales linearly with concentration. This only holds at a constant flow rate: at half the flow, a band spends twice as long in the cell and its area doubles.`,
   area: `<b>Why area beats height:</b> if a column ages slightly, temperature shifts, or injection volume widens the peak, peak <i>height</i> drops while width grows. Total <i>area</i> stays constant because the same number of molecules still crossed the detector.`,
   bracket: `<b>Why bracketing standards matter:</b> always keep your unknown between your lowest and highest standards. Extrapolating past the top standard risks hitting detector saturation (where Beer–Lambert bends) or magnifying small slope errors.`,
   istd: `<b>Internal vs external standard:</b> external calibration (shown here) relies on identical injection volume and sample prep every run. Adding a known amount of an <i>internal standard</i> to every vial cancels out injection-volume drift and evaporation because you plot the <b>area ratio</b> instead of raw area.`,
@@ -20,8 +20,9 @@ export function mount(el) {
   let injected = [true, true, true, true, true];
   let pipetteErrPct = 0; // applied to Standard 5 (index 4)
   let unknownTrueConc = 78; // µg/mL
-  let intStart = caff.tR - 3.2 * caff.sigma;
-  let intEnd = caff.tR + 3.2 * caff.sigma;
+  const WINDOW = 4.2; // peak widths (σ) each side; wide enough to catch 99.99% of the peak
+  let intStart = caff.tR - WINDOW * caff.sigma;
+  let intEnd = caff.tR + WINDOW * caff.sigma;
   let activeTopic = 'beer';
   let dragging = null; // 'start' | 'end' | null
 
@@ -30,7 +31,7 @@ export function mount(el) {
     <p class="question">Why does peak area track concentration, and why do we run standards?</p>
     <p class="lead">Prepare 5 caffeine standards, inject an unknown, and watch how the calibration line turns peak area into concentration. Drag the orange integration handles on the unknown peak or introduce a 2% pipetting error to see how easily a result shifts.</p>
 
-    <div class="grid lab">
+    <div class="grid lab live">
       <div class="panel controls">
         <fieldset>
           <legend>5 Calibration Standards (µg/mL)</legend>
@@ -63,12 +64,12 @@ export function mount(el) {
             <button class="btn primary" id="newUnk" style="flex:1">Inject new unknown</button>
             <button class="btn" id="resetInt">Reset baseline</button>
           </div>
-          <p class="hint" style="margin:8px 0 0">Drag the left/right orange markers on the Unknown peak below to move the integration baseline.</p>
+          <p class="hint" style="margin:8px 0 0">Drag the left/right orange markers on the “Unknown peak” plot to move the integration baseline.</p>
         </fieldset>
       </div>
 
-      <div>
-        <div class="grid two">
+      <div class="live-main">
+        <div class="grid two live-first">
           <div class="panel">
             <h2>Calibration curve (Area vs Conc.)</h2>
             <canvas class="plot" id="calPlot" style="height:270px"></canvas>
@@ -81,7 +82,8 @@ export function mount(el) {
           </div>
         </div>
 
-        <div class="panel" style="margin-top:16px">
+        <div class="panel live-rest" style="margin-top:16px">
+          <div class="why" id="calNow" style="margin:0 0 14px" aria-live="polite"></div>
           <div class="preset-bar" id="whyTabs" style="margin-bottom:8px">
             <span class="preset-label">Why it works</span>
             <button class="chip on" data-t="beer">Beer–Lambert</button>
@@ -135,6 +137,7 @@ export function mount(el) {
     for (let i = 0; i < stdConcs.length; i++) {
       if (!injected[i]) continue;
       const nominal = stdConcs[i];
+      // The vial really holds this much; the learner plots it at the nominal value.
       const actual = i === 4 ? nominal * (1 + pipetteErrPct / 100) : nominal;
       pts.push({ idx: i, nominal, area: actual * areaPerConc });
     }
@@ -142,13 +145,13 @@ export function mount(el) {
   }
 
   function fitLine(pts) {
-    if (pts.length < 2) return { m: areaPerConc, b: 0, r2: 1 };
+    if (new Set(pts.map((q) => q.nominal)).size < 2) return null; // one point fits any line
     const n = pts.length;
     const mx = pts.reduce((s, p) => s + p.nominal, 0) / n;
     const my = pts.reduce((s, p) => s + p.area, 0) / n;
     let num = 0, den = 0;
     for (const p of pts) { num += (p.nominal - mx) * (p.area - my); den += (p.nominal - mx) ** 2; }
-    const m = den > 0 ? num / den : areaPerConc;
+    const m = num / den;
     const b = my - m * mx;
     let ssRes = 0, ssTot = 0;
     for (const p of pts) {
@@ -167,15 +170,15 @@ export function mount(el) {
     const pts = getStandardPoints();
     const fit = fitLine(pts);
     const unkArea = integrateUnknown();
-    const unkCalc = fit.m > 0 ? (unkArea - fit.b) / fit.m : 0;
-    const errPct = ((unkCalc - unknownTrueConc) / unknownTrueConc) * 100;
+    const unkCalc = fit && fit.m > 0 ? (unkArea - fit.b) / fit.m : null;
+    const errPct = unkCalc == null ? null : ((unkCalc - unknownTrueConc) / unknownTrueConc) * 100;
 
     // 1. Calibration plot
     {
       const { ctx, w, h } = setupCanvas(calCanvas);
       const left = 54, right = w - 16, top = 14, bottom = h - 32;
       const pw = right - left, ph = bottom - top;
-      const maxX = Math.max(220, ...stdConcs, unkCalc) * 1.1;
+      const maxX = Math.max(220, ...stdConcs, unkCalc ?? 0) * 1.1;
       const maxY = Math.max(250 * areaPerConc, ...pts.map((p) => p.area), unkArea) * 1.12;
       const X = (c) => left + (c / maxX) * pw;
       const Y = (a) => bottom - (a / maxY) * ph;
@@ -194,8 +197,16 @@ export function mount(el) {
       }
       ctx.save(); ctx.translate(12, top + ph / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'center'; ctx.fillText('Peak area (mAU·s)', 0, 0); ctx.restore();
 
-      ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(X(0), Y(fit.b)); ctx.lineTo(X(maxX), Y(fit.m * maxX + fit.b)); ctx.stroke();
+      if (fit) {
+        ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(X(0), Y(fit.b)); ctx.lineTo(X(maxX), Y(fit.m * maxX + fit.b)); ctx.stroke();
+      } else {
+        // Without a line, the unknown is only an area.
+        ctx.strokeStyle = '#0d9488'; ctx.setLineDash([4, 3]); ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(left, Y(unkArea)); ctx.lineTo(right, Y(unkArea)); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = '#0f766e'; ctx.font = '600 11px system-ui'; ctx.textAlign = 'center';
+        haloText(ctx, `Unknown: area ${Math.round(unkArea)}, but how much is that?`, left + pw / 2, Y(unkArea) - 8);
+      }
 
       for (const p of pts) {
         ctx.fillStyle = p.idx === 4 && pipetteErrPct !== 0 ? '#ea580c' : '#2563eb';
@@ -203,7 +214,7 @@ export function mount(el) {
         ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
       }
 
-      if (unkCalc >= 0 && unkCalc <= maxX) {
+      if (unkCalc != null && unkCalc >= 0 && unkCalc <= maxX) {
         ctx.strokeStyle = '#0d9488'; ctx.setLineDash([4, 3]); ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.moveTo(left, Y(unkArea)); ctx.lineTo(X(unkCalc), Y(unkArea)); ctx.lineTo(X(unkCalc), bottom);
@@ -212,7 +223,7 @@ export function mount(el) {
         ctx.beginPath(); ctx.arc(X(unkCalc), Y(unkArea), 6, 0, Math.PI * 2); ctx.fill();
         ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
         ctx.fillStyle = '#0f766e'; ctx.font = '600 11px system-ui'; ctx.textAlign = 'left';
-        ctx.fillText(`Unknown: ${unkCalc.toFixed(1)} µg/mL`, Math.min(right - 125, X(unkCalc) + 8), Math.max(top + 14, Y(unkArea) - 8));
+        haloText(ctx, `Unknown: ${unkCalc.toFixed(1)} µg/mL`, Math.min(right - 125, X(unkCalc) + 12), Math.min(bottom - 8, Y(unkArea) + 18));
       }
     }
 
@@ -273,16 +284,33 @@ export function mount(el) {
       }
     }
 
+    const exactLine = fit && pts.length === 2; // two points always give R² = 1
     el.querySelector('#calStats').innerHTML = `
-      <div class="stat ${fit.r2 >= 0.999 ? 'ok' : 'bad'}"><div class="k">Linearity R²</div><div class="v">${fit.r2.toFixed(5)}</div></div>
-      <div class="stat"><div class="k">Slope (m)</div><div class="v">${fit.m.toFixed(2)}</div></div>
-      <div class="stat"><div class="k">Intercept (b)</div><div class="v">${fit.b.toFixed(1)}</div></div>`;
+      <div class="stat ${!fit ? 'bad' : exactLine ? '' : fit.r2 >= 0.999 ? 'ok' : 'bad'}"><div class="k">Linearity R²${exactLine ? ' (2 points: always 1)' : ''}</div><div class="v">${fit ? fit.r2.toFixed(5) : '—'}</div></div>
+      <div class="stat"><div class="k">Slope (m)</div><div class="v">${fit ? fit.m.toFixed(2) : '—'}</div></div>
+      <div class="stat"><div class="k">Intercept (b)</div><div class="v">${fit ? fit.b.toFixed(1) : '—'}</div></div>`;
 
-    const absErr = Math.abs(errPct);
+    const shownErr = errPct == null ? null : Math.abs(errPct) < 0.05 ? '0.0' : `${errPct > 0 ? '+' : ''}${errPct.toFixed(1)}`;
     el.querySelector('#unkStats').innerHTML = `
       <div class="stat"><div class="k">Integrated area</div><div class="v">${Math.round(unkArea)} mAU·s</div></div>
-      <div class="stat ${absErr <= 2 ? 'ok' : 'bad'}"><div class="k">Measured conc.</div><div class="v">${unkCalc.toFixed(1)} µg/mL</div></div>
-      <div class="stat"><div class="k">True conc. (bias)</div><div class="v">${unknownTrueConc} (${errPct >= 0 ? '+' : ''}${errPct.toFixed(1)}%)</div></div>`;
+      <div class="stat ${errPct != null && Math.abs(errPct) <= 2 ? 'ok' : 'bad'}"><div class="k">Measured conc.</div><div class="v">${unkCalc == null ? 'Unknown' : `${unkCalc.toFixed(1)} µg/mL`}</div></div>
+      <div class="stat"><div class="k">True conc. (error)</div><div class="v">${unknownTrueConc}${shownErr == null ? '' : ` (${shownErr}%)`}</div></div>`;
+    el.querySelector('#calNow').innerHTML = explainNow({ pts, fit, unkCalc, shownErr });
+  }
+
+  // The yellow box describes the biggest problem in the current setup.
+  function explainNow({ pts, fit, unkCalc, shownErr }) {
+    if (!fit) {
+      return `<b>Why standards:</b> the detector gives an area, not an amount. With ${pts.length ? 'only one concentration' : 'no standards'}, there is no line to turn that area into µg/mL. Tick at least two standards at different concentrations.`;
+    }
+    const lo = Math.min(...pts.map((q) => q.nominal)), hi = Math.max(...pts.map((q) => q.nominal));
+    const t0 = Math.min(intStart, intEnd), t1 = Math.max(intStart, intEnd);
+    const cut = t0 > caff.tR - 2.8 * caff.sigma || t1 < caff.tR + 2.8 * caff.sigma;
+    if (cut) return `<b>Why the baseline matters:</b> your markers cut off part of the peak, so its area is too small and the result is off by ${shownErr}%. The standards were integrated in full. Integrate samples and standards the same way.`;
+    if (unkCalc < lo || unkCalc > hi) return `<b>Why bracketing matters:</b> the unknown (${unkCalc.toFixed(1)} µg/mL) lies outside your standards (${lo}–${hi} µg/mL). The line has not been tested there, so you are guessing that it stays straight.`;
+    if (pipetteErrPct !== 0 && injected[4]) return `<b>Why pipetting matters:</b> Std 5 really holds ${pipetteErrPct > 0 ? 'more' : 'less'} than its label says, by ${Math.abs(pipetteErrPct)}%. It sits at the end of the line, so it tilts the whole line, and the unknown comes out ${shownErr}% off. ${fit.r2 >= 0.999 ? `R² still looks fine (${fit.r2.toFixed(5)}), so a good R² does not prove the standards were right.` : 'R² drops as well, which is your warning.'}`;
+    if (pts.length === 2) return `<b>Why more than two:</b> any two points make a perfect line, so R² = 1 tells you nothing here. A third standard is what shows whether the response is really straight.`;
+    return `<b>Why it works:</b> area grows in step with concentration, so ${pts.length} known samples draw a straight line, and the unknown’s area reads off it as ${unkCalc.toFixed(1)} µg/mL. Try removing standards, adding a pipetting error, or dragging an orange marker into the peak.`;
   }
 
   function tFromEvent(e) {
@@ -348,13 +376,13 @@ export function mount(el) {
   });
   el.querySelector('#newUnk').addEventListener('click', () => {
     unknownTrueConc = Math.round(25 + Math.random() * 145);
-    intStart = caff.tR - 3.2 * caff.sigma;
-    intEnd = caff.tR + 3.2 * caff.sigma;
+    intStart = caff.tR - WINDOW * caff.sigma;
+    intEnd = caff.tR + WINDOW * caff.sigma;
     drawAll();
   });
   el.querySelector('#resetInt').addEventListener('click', () => {
-    intStart = caff.tR - 3.2 * caff.sigma;
-    intEnd = caff.tR + 3.2 * caff.sigma;
+    intStart = caff.tR - WINDOW * caff.sigma;
+    intEnd = caff.tR + WINDOW * caff.sigma;
     drawAll();
   });
 

@@ -1,5 +1,5 @@
-import { DEFAULTS, simulate, signalAt, pressureAt, phiProgram } from '../chem.js';
-import { setupCanvas } from '../plot.js';
+import { COMPOUNDS, BASE_COMPOUND, DEFAULTS, simulate, signalAt, pressureAt, phiProgram } from '../chem.js';
+import { setupCanvas, drawPeakLabels } from '../plot.js';
 
 const STORAGE_KEY = 'elfhplc_troubleshooting_v1';
 const BASE_METHOD = { ...DEFAULTS, runTime: 16 };
@@ -23,7 +23,7 @@ const CARDS = [
         id: 'temp-high',
         label: 'Column oven temperature is too high',
         correct: true,
-        why: 'Warmer mobile phase has lower viscosity (so backpressure falls) and gives molecules more thermal energy to leave the C18 surface, shifting every peak earlier by roughly 1–2% per °C.',
+        why: 'Warmer mobile phase has lower viscosity (so backpressure falls) and molecules spend less of their time on the C18 (sticking releases heat, so warmth works against it), shifting every peak earlier by roughly 1–2% per °C.',
       },
       {
         id: 'ph-drift',
@@ -68,7 +68,7 @@ const CARDS = [
         why: 'A leak lowers flow through the column, shifting all peaks later and dropping pressure.',
       },
     ],
-    fix: 'Measure the pH of bottle A and prepare fresh buffer. Always buffer at least 1.5–2 pH units away from your analytes’ pKa.',
+    fix: 'Measure the pH of bottle A and prepare fresh buffer. Small pH errors matter most near a compound’s pKa. This method’s pH 2.5 is only 1 unit from aspirin’s 3.5, so it needs a careful buffer; 1.5–2 units away is safer.',
   },
   {
     id: 'inlet-void',
@@ -105,10 +105,10 @@ const CARDS = [
   {
     id: 'strong-solvent',
     category: 'Peak shape',
-    title: 'Only the earliest peak is fronted and split',
-    prompt: 'In this isocratic run (35% ACN), acetaminophen comes out badly fronted with a leading shoulder, while the later peaks look clean and symmetrical.',
-    base: { ...BASE_METHOD, mode: 'isocratic', pctB: 35, runTime: 18 },
-    makeFault: (base) => ({ ...base, fault: { fronting: 1.5, earlyOnly: true, split: { offset: -0.18, ratio: 0.42, earlyOnly: true } } }),
+    title: 'Only the earliest peak is fronted and misshapen',
+    prompt: 'In this isocratic run (35% ACN, 50 µL injected), acetaminophen comes out badly fronted with a leading shoulder, while the later peaks look clean and symmetrical.',
+    base: { ...BASE_METHOD, mode: 'isocratic', pctB: 35, runTime: 18, injVol: 50 },
+    makeFault: (base) => ({ ...base, fault: { fronting: 1.5, earlyOnly: true, split: { offset: -0.13, ratio: 0.42, earlyOnly: true } } }),
     choices: [
       {
         id: 'void',
@@ -164,15 +164,15 @@ const CARDS = [
         why: 'A leak releases pressure and drops it below normal.',
       },
     ],
-    fix: 'Isolate the blockage by disconnecting tubing from the detector back toward the pump, watching pressure at each step. Replace the guard cartridge or inline filter, and filter samples through 0.22–0.45 µm syringe filters.',
+    fix: 'Find the blockage by opening one connection at a time, from the detector back toward the pump. Each time, stop the pump and wait for the pressure to reach zero before loosening the fitting, then restart at low flow and see whether the pressure is still high. Wear eye protection. Replace the guard cartridge or inline filter, and filter samples through 0.22–0.45 µm syringe filters.',
   },
   {
     id: 'pump-bubble',
     category: 'Pressure',
-    title: 'Rhythmic pressure ripples every 20–30 seconds',
-    prompt: 'Look closely at the pressure trace: it dips sharply and recovers in a repeating sawtooth wave throughout the run.',
+    title: 'Rhythmic pressure ripples, in step with the pump',
+    prompt: 'Look closely at the pressure trace: it dips and recovers every several seconds, in a repeating sawtooth all through the run.',
     base: BASE_METHOD,
-    makeFault: (base) => ({ ...base, flow: 0.96, fault: { pressureRipple: { amp: 34, period: 0.45 } } }),
+    makeFault: (base) => ({ ...base, flow: 0.96, fault: { pressureRipple: { amp: 34, period: 0.2 } } }),
     choices: [
       {
         id: 'clogged-frit',
@@ -215,7 +215,7 @@ const CARDS = [
         id: 'pre-column-leak',
         label: 'Leak at a fitting before the column',
         correct: true,
-        why: 'Because solvent is escaping before it reaches the column, the column only receives ~0.55 mL/min instead of 1.0 mL/min. Lower flow through the column directly drops backpressure and increases dead time t₀, pushing every peak later.',
+        why: 'Because solvent is escaping before it reaches the column, the column only receives ~0.55 mL/min instead of 1.0 mL/min. Lower flow through the column directly drops backpressure and increases dead time t₀, pushing every peak later. Peak areas grow too, because each band drifts through the detector more slowly.',
       },
       {
         id: 'too-much-b',
@@ -233,34 +233,34 @@ const CARDS = [
   {
     id: 'tailing-silanols',
     category: 'Peak shape',
-    title: 'Steep front, long dragging tail on the right',
-    prompt: 'Retention times and pressure are close to normal, but peaks — especially the ionizable ones — have a sharp leading edge and a long trailing tail.',
-    base: BASE_METHOD,
-    makeFault: (base) => ({ ...base, fault: { tailing: 2.3, broadening: 1.15 } }),
+    title: 'Only the basic drug drags a long tail',
+    prompt: 'This sample also contains amitriptyline, a basic drug, and the buffer is at pH 5. Pressure and retention are normal and the other peaks are sharp, but amitriptyline has a steep front and a long trailing tail.',
+    base: { ...BASE_METHOD, pH: 5, compounds: [...COMPOUNDS, BASE_COMPOUND] },
+    makeFault: (base) => ({ ...base, fault: { tailing: 3.2, tailingFilter: 'base' } }),
     choices: [
       {
         id: 'tailing',
         label: 'Secondary silanol interactions on an aging column',
         correct: true,
-        why: 'As a C18 column ages (especially at high pH or high temperature), C18 chains hydrolyze and expose acidic silica (Si–OH) sites. A fraction of molecules stick tightly to these few high-energy sites and release slowly, dragging out the back edge of the peak.',
+        why: 'As a C18 column ages (especially at high pH or high temperature), C18 chains hydrolyze and expose silanols (Si–OH) on the silica. Many of these carry a negative charge at this pH. Amitriptyline carries a positive charge, so some of its molecules cling to them and let go slowly, which drags out the back of the peak. Neutral and acidic compounds are not attracted, so they stay sharp.',
       },
       {
         id: 'bubble-det',
         label: 'Air bubbles passing through the UV flow cell',
-        why: 'Bubbles in the detector cause narrow vertical spikes, not smooth asymmetric tails on every peak.',
+        why: 'Bubbles in the detector cause narrow vertical spikes, not a smooth tail on one compound.',
       },
       {
         id: 'wrong-lambda',
         label: 'Detector wavelength set to 280 nm',
-        why: 'Changing wavelength scales peak heights up or down, but does not distort peak symmetry.',
+        why: 'Changing wavelength scales peak heights up or down, but does not distort their shape.',
       },
       {
         id: 'low-flow',
         label: 'Flow rate set to 0.5 mL/min',
-        why: 'Lower flow shifts all peaks later and halves pressure; it does not create strong tailing at normal retention times.',
+        why: 'Lower flow shifts all peaks later and halves pressure; it does not make one peak tail at its normal retention time.',
       },
     ],
-    fix: 'Test with a fresh column or try a well-endcapped / base-deactivated C18 column, and keep mobile phase pH within the column’s rated range (typically pH 2–8 for standard silica).',
+    fix: 'Try a fresh column, or a well-endcapped C18 made for basic compounds. Lowering the pH to about 2.5–3 also helps, because most silanols lose their charge there. Keep mobile phase pH within the column’s rated range (typically pH 2–8 for standard silica).',
   },
   {
     id: 'flow-cell-spikes',
@@ -386,7 +386,7 @@ const CARDS = [
     id: 'baseline-drift-uv',
     category: 'Baseline',
     title: 'Baseline climbs smoothly right along with the gradient',
-    prompt: 'You switched to methanol (B) and set the detector to 202 nm to catch weak absorbers. Now the baseline climbs steadily from 0 to ~50 mAU in lockstep with the dashed % organic curve.',
+    prompt: 'You switched to methanol (B) and set the detector to 202 nm to catch weak absorbers. Now the baseline climbs by hundreds of mAU in lockstep with the dashed % organic curve.',
     base: { ...BASE_METHOD, solvent: 'MeOH', lambda: 254 },
     makeFault: (base) => ({ ...base, solvent: 'MeOH', lambda: 202 }),
     choices: [
@@ -444,15 +444,15 @@ const CARDS = [
         why: 'Sample solvent mismatch distorts early peak shapes, not the empty baseline.',
       },
     ],
-    fix: 'Check lamp burn hours and lamp intensity / holmium oxide test in ChemStation diagnostics. Flush the flow cell or replace the deuterium lamp.',
+    fix: 'Check lamp hours and run the lamp intensity test in ChemStation diagnostics. (The holmium oxide test is for wavelength accuracy, not noise.) Flush the flow cell or replace the deuterium lamp.',
   },
   {
     id: 'dead-volume',
     category: 'Peak shape',
-    title: 'All peaks are twice as wide and half as tall — pressure unchanged',
-    prompt: 'After swapping a piece of tubing between the injector and column, pressure and retention times stayed the same, and peak areas did not change — yet every peak is smeared wide and short.',
+    title: 'All peaks are about twice as wide and half as tall — pressure unchanged',
+    prompt: 'Someone replaced the thin tubing between the column and the detector with a leftover piece from the drawer. Pressure, retention times and peak areas are practically unchanged, yet every peak is wide and low.',
     base: BASE_METHOD,
-    makeFault: (base) => ({ ...base, fault: { broadening: 2.1 } }),
+    makeFault: (base) => ({ ...base, fault: { postColumnVol: 50 } }), // µL of spreading (σ), about what a wide-bore tube adds
     choices: [
       {
         id: 'half-inj',
@@ -461,9 +461,9 @@ const CARDS = [
       },
       {
         id: 'dead-volume',
-        label: 'Excess extra-column dead volume (wide tubing or poorly seated fitting)',
+        label: 'Dead volume after the column (tubing too wide, or a badly seated fitting)',
         correct: true,
-        why: 'Oversized tubing or a ferrule that leaves a gap at the port acts like a tiny mixing chamber. The sample band spreads out before and after the column, making every peak wider and shorter while keeping total area, retention time and pressure unchanged.',
+        why: 'Oversized tubing or a ferrule that leaves a gap at the port acts like a tiny mixing chamber. The column delivered sharp bands, but they spread out again on the way to the detector, so every peak gets wider and lower with the same area. In a gradient like this one, the place matters: spreading before the column is mostly undone, because the weak starting solvent parks each compound in a narrow band at the column inlet. In an isocratic run, dead volume on either side hurts, and the early, narrow peaks suffer most.',
       },
       {
         id: 'temp-high',
@@ -476,7 +476,7 @@ const CARDS = [
         why: 'Higher % organic shifts all peaks earlier instead of keeping retention times identical.',
       },
     ],
-    fix: 'Use narrow-bore PEEK or stainless tubing (0.12–0.17 mm ID) as short as practical between injector, column and detector, and reseat fittings flush against the port.',
+    fix: 'Use narrow-bore tubing (0.12–0.17 mm ID), as short as practical, between injector, column and detector, and reseat fittings flush against the port.',
   },
 ];
 
@@ -508,7 +508,7 @@ export function mount(el) {
   el.innerHTML = `
     <h1>Troubleshooting</h1>
     <p class="question">What causes high pressure, tailing, fronting, ghost peaks, drift and shifting retention?</p>
-    <p class="lead">Each card is a real-world symptom generated from the HPLC model. Compare the dark chromatogram and pressure trace to the normal reference (dashed grey), pick the cause, and read why it fits — and why the other three don’t.</p>
+    <p class="lead">Each card is a real-world symptom generated from the HPLC model. Compare the dark chromatogram and pressure trace to the normal reference (dashed grey), pick the cause, and read why it fits — and why the others don’t.</p>
     <div class="panel ts-bar">
       <div class="ts-score" id="score"></div>
       <div class="btn-row" style="margin-top:0">
@@ -526,7 +526,7 @@ export function mount(el) {
       <summary>Show the troubleshooting checklist &amp; math</summary>
       <p><b>1. Check pressure first:</b> <span class="eq">ΔP ∝ F · η · L / (d<sub>p</sub>² · ID²)</span>. Steady high pressure points to a blockage (frit/filter); steady low pressure + late peaks points to a leak; rhythmic ripples point to air in the pump head or a sticky check valve.</p>
       <p><b>2. Check retention times:</b> if <i>all</i> peaks shift together, look at flow, % organic, or temperature (~1–2% per °C). If only <i>acids or bases</i> move while neutral peaks stay put, look at mobile phase pH relative to pKa.</p>
-      <p><b>3. Check peak shape:</b> uniform splitting on all peaks → inlet void; distortion only on early peaks → strong sample solvent; tailing (USP tailing factor <span class="eq">T<sub>f</sub> = W<sub>0.05</sub> / (2f) &gt; 1.5</span>) → secondary silanol interactions; broad peaks with unchanged area &amp; retention → extra-column dead volume.</p>
+      <p><b>3. Check peak shape:</b> uniform splitting on all peaks → inlet void; distortion only on early peaks → strong sample solvent; tailing (USP tailing factor <span class="eq">T<sub>f</sub> = W<sub>0.05</sub> / (2f) &gt; 1.5</span>) on basic compounds → silanol interactions; broad peaks with unchanged area &amp; retention → dead volume, usually between column and detector.</p>
       <p><b>4. Check the baseline &amp; blanks:</b> razor-thin spikes → flow-cell bubbles; constant fuzz → aging UV lamp; smooth ramp tracking %B → solvent UV cutoff; extra peak in a blank at an analyte’s exact t<sub>R</sub> → needle carryover; extra-wide mystery peak → late eluter from the previous run.</p>
     </details>`;
 
@@ -621,7 +621,7 @@ export function mount(el) {
           i ? ctx.lineTo(X(t), yy) : ctx.moveTo(X(t), yy);
         }
         ctx.stroke(); ctx.setLineDash([]);
-        ctx.fillStyle = '#94a3b8'; ctx.textAlign = 'left';
+        ctx.fillStyle = '#64748b'; ctx.textAlign = 'left';
         for (const v of [0, 50, 100]) ctx.fillText(v + '%', right + 4, bottom - (v / 100) * plotH + 4);
       }
 
@@ -650,20 +650,10 @@ export function mount(el) {
 
       // Label peaks cleanly inside bounds with horizontal/vertical collision stagger.
       if (!faultSim.fault?.blankRun) {
-        ctx.font = '600 10px system-ui'; ctx.textAlign = 'center';
-        let lastLx = -999, lastLy = -999;
-        for (const pk of faultSim.sorted) {
-          if (!pk.eluted) continue;
-          const topY = signalAt(faultSim, pk.tR);
-          const lx = Math.min(right - 28, Math.max(left + 28, X(pk.tR)));
-          let ly = Math.max(top + 11, Y(topY) - 8);
-          if (Math.abs(lx - lastLx) < 58 && Math.abs(ly - lastLy) < 14) {
-            ly = Math.max(top + 11, lastLy - 13);
-          }
-          lastLx = lx; lastLy = ly;
-          ctx.fillStyle = pk.compound.color;
-          ctx.fillText(pk.compound.name, lx, ly);
-        }
+        ctx.font = '600 10.5px system-ui';
+        drawPeakLabels(ctx, faultSim.sorted.filter((pk) => pk.eluted).map((pk) => ({
+          text: pk.compound.name, x: X(pk.tR), y: Y(signalAt(faultSim, pk.tR)), color: pk.compound.ink,
+        })), { left, right, top });
       } else if (faultSim.fault?.ghostPeaks) {
         ctx.font = '600 11px system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = '#c2410c';
         for (const gp of faultSim.fault.ghostPeaks) {
@@ -679,7 +669,7 @@ export function mount(el) {
       const left = 48, right = w - 42, top = 12, bottom = h - 24;
       const plotW = right - left, plotH = bottom - top;
       const T = faultSim.params.runTime;
-      const n = 400;
+      const n = 1600; // enough points to draw every pump stroke
       const faultPs = [], refPs = [];
       let pMax = 140;
       for (let i = 0; i <= n; i++) {
@@ -795,7 +785,7 @@ export function mount(el) {
               <div class="label">Why the other choices don’t fit</div>
               ${wrongChoices.map((w) => `<p><b>${w.label}:</b> ${w.why}</p>`).join('')}
             </div>
-          ` : `<p class="hint" style="margin-top:12px">Pick an answer to see the physical explanation and why the other three choices do not match this trace.</p>`}
+          ` : `<p class="hint" style="margin-top:12px">Pick an answer to see the physical explanation and why the other choices do not match this trace.</p>`}
           <div class="btn-row" style="margin-top:16px;justify-content:space-between">
             <button class="btn" id="prevCard" ${idxInList === 0 ? 'disabled' : ''}>← Previous</button>
             <button class="btn primary" id="nextCard">${idxInList < list.length - 1 ? 'Next card →' : 'Back to first'}</button>

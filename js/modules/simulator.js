@@ -1,5 +1,5 @@
-import { simulate, signalAt, solventBaseline, pressureAt, phiProgram, DEFAULTS } from '../chem.js';
-import { setupCanvas } from '../plot.js';
+import { simulate, signalAt, solventBaseline, pressureAt, phiProgram, pressureStatus, worstResolution, DEFAULTS } from '../chem.js';
+import { setupCanvas, drawPeakLabels } from '../plot.js';
 import { syncAllRanges } from '../ui.js';
 import { mountQuiz } from '../quiz-ui.js';
 
@@ -22,7 +22,7 @@ const CHALLENGES = [
   {
     id: 'uhplc-6',
     label: 'Challenge 2: Sub-6-Min UHPLC',
-    desc: 'Speed up the separation: all 5 peaks eluted in ≤ 6.0 min with worst Rs ≥ 1.50 (any pressure allowed).',
+    desc: 'Speed up the separation: all 5 peaks eluted in ≤ 6.0 min with worst Rs ≥ 1.50, at a pressure a UHPLC system can deliver (≤ 1,200 bar).',
     check: (sim) => {
       const allOut = sim.peaks.every((p) => p.eluted);
       const lastT = Math.max(...sim.peaks.map((p) => p.tR));
@@ -30,6 +30,7 @@ const CHALLENGES = [
       return [
         { label: `All 5 eluted ≤ 6.0 min (${lastT.toFixed(1)} min)`, ok: allOut && lastT <= 6.0 },
         { label: `Worst Rs ≥ 1.50 (${isFinite(minRs) ? minRs.toFixed(2) : '—'})`, ok: allOut && isFinite(minRs) && minRs >= 1.5 },
+        { label: `Pressure ≤ 1,200 bar (${Math.round(sim.pressure).toLocaleString()} bar)`, ok: sim.pressure <= 1200 },
       ];
     },
   },
@@ -63,17 +64,17 @@ const PRESETS = [
   {
     id: 'ph-shift', label: 'pH shift (pH 5.5)',
     params: { ...DEFAULTS, pH: 5.5 },
-    why: '<b>pH shift:</b> at pH 5.5 both aspirin (pKa 3.5) and ibuprofen (pKa 4.4) are ionized and negatively charged, so they barely stick to C18 and rush out early — while neutral acetaminophen, caffeine and methylparaben barely budge.',
+    why: '<b>pH shift:</b> at pH 5.5 both aspirin (pKa 3.5) and ibuprofen (pKa 4.4) are ionized and negatively charged, so they stick to C18 less and come out earlier — while acetaminophen, caffeine and methylparaben, which carry no charge here, stay put.',
   },
   {
     id: 'meoh-uv', label: 'MeOH UV cutoff (202 nm)',
     params: { ...DEFAULTS, solvent: 'MeOH', lambda: 202 },
-    why: '<b>Methanol UV cutoff:</b> methanol absorbs strongly below ~205 nm, so the baseline climbs steadily with %B during the gradient. Notice also the higher pressure hump in the middle of the gradient where methanol-water viscosity peaks!',
+    why: '<b>Methanol UV cutoff:</b> methanol itself absorbs strongly near its 205 nm cutoff, so the baseline climbs by hundreds of mAU along with %B, and small peaks would be lost on that slope. Notice also the higher pressure hump in the middle of the gradient where methanol-water viscosity peaks!',
   },
   {
-    id: 'iso-crowd', label: 'Isocratic crowding',
+    id: 'iso-crowd', label: 'Isocratic: no strength fits all',
     params: { ...DEFAULTS, mode: 'isocratic', pctB: 40, runTime: 25 },
-    why: '<b>Why gradients exist:</b> at a fixed 40% ACN, early peaks crowd together near t₀ while late-eluting ibuprofen gets stretched out or stays stuck on the column.',
+    why: '<b>Why gradients exist:</b> no single solvent strength suits all five compounds. At a fixed 40% ACN the first two peaks are out within 8 minutes, aspirin takes 21 and comes out low and wide, and methylparaben and ibuprofen are still on the column when the run ends (ibuprofen would need over 7 hours). Make it stronger to rush ibuprofen out and the early peaks pile up near t₀. A gradient does both jobs in one run.',
   },
   {
     id: 'big-inj', label: 'Overloaded injection (80 µL)',
@@ -121,6 +122,7 @@ export function mount(el) {
   let darkScope = false;
   let hoverT = null;
   let lastKey = null;
+  let dragging = false, dragTimer = 0;
   let prevSim = null;
   let activePreset = qIdx !== -1 ? null : 'default';
   let activeChallenge = null;
@@ -139,10 +141,10 @@ export function mount(el) {
       </div>
       <div id="chalStatus"><p class="hint" style="margin:0">Pick a challenge above to see live pass/fail targets.</p></div>
     </details>
-    <div class="grid lab">
+    <div class="grid lab live lab-sim">
       <div class="panel controls" id="ctl"></div>
-      <div>
-        <div class="panel">
+      <div class="live-main">
+        <div class="panel live-plot">
           <div class="ts-head" style="margin-bottom:8px">
             <div class="legend" id="legend" style="margin-top:0"></div>
             <div class="btn-row" style="margin-top:0">
@@ -155,10 +157,10 @@ export function mount(el) {
             <canvas class="plot" id="plot" style="height:330px"></canvas>
             <canvas class="plot" id="pressPlot" style="height:96px;margin-top:4px"></canvas>
           </div>
-          <div class="stats" id="stats"></div>
           <div class="why" id="why"><b>Try this:</b> hover over any peak to inspect t<sub>R</sub>, k, and width. Click <b>Pin snapshot to compare</b>, then drag the <b>pH</b> slider from 2.5 up to 6 and watch aspirin and ibuprofen sprint ahead of the dashed snapshot.</div>
+          <div class="stats" id="stats"></div>
         </div>
-        <div class="panel" style="margin-top:16px">
+        <div class="panel live-rest" style="margin-top:16px">
           <h2>Peak table</h2>
           <p class="hint">Same numbers ChemStation reports, plus k and resolution (R<sub>s</sub>) so you can see why peaks separate or overlap.</p>
           <div class="table-wrap"><table class="results" id="results"></table></div>
@@ -231,7 +233,11 @@ export function mount(el) {
   function set(key, value) {
     activePreset = null;
     syncPresetChips();
-    prevSim = sim;
+    // One drag is one change: compare with where the slider started, not with the last pixel.
+    if (key !== lastKey || !dragging) prevSim = sim;
+    dragging = true;
+    clearTimeout(dragTimer);
+    dragTimer = setTimeout(() => { dragging = false; }, 1500);
     lastKey = key;
     p = { ...p, [key]: NUMERIC.has(key) ? Number(value) : value };
     if (key === 'gradStart' && p.gradEnd < p.gradStart) p.gradEnd = p.gradStart;
@@ -324,6 +330,7 @@ export function mount(el) {
   });
 
   ctl.addEventListener('input', (e) => { const k = e.target.dataset.key; if (k) set(k, e.target.value); });
+  ctl.addEventListener('pointerup', () => { dragging = false; });
   ctl.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
@@ -401,7 +408,7 @@ export function mount(el) {
       i ? ctx.lineTo(X(t), yy) : ctx.moveTo(X(t), yy);
     }
     ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = '#94a3b8'; ctx.textAlign = 'left';
+    ctx.fillStyle = darkScope ? '#94a3b8' : '#64748b'; ctx.textAlign = 'left';
     for (const v of [0, 50, 100]) ctx.fillText(v + '%', box.right + 6, bottom - (v / 100) * plotH + 4);
     ctx.save(); ctx.translate(w - 7, box.top + plotH / 2); ctx.rotate(Math.PI / 2); ctx.textAlign = 'center'; ctx.fillText('% organic at detector', 0, 0); ctx.restore();
 
@@ -450,12 +457,10 @@ export function mount(el) {
     ctx.restore();
 
     // Peak labels.
-    ctx.font = '600 11px system-ui'; ctx.textAlign = 'center';
-    for (const pk of sim.peaks) {
-      if (!pk.eluted) continue;
-      ctx.fillStyle = pk.compound.color;
-      ctx.fillText(pk.compound.name, X(pk.tR), Math.max(box.top + 11, Y(signalAt(sim, pk.tR)) - 7));
-    }
+    ctx.font = '600 11px system-ui';
+    drawPeakLabels(ctx, sim.peaks.filter((pk) => pk.eluted).map((pk) => ({
+      text: pk.compound.name, x: X(pk.tR), y: Y(signalAt(sim, pk.tR)), color: darkScope ? pk.compound.inkDark : pk.compound.ink,
+    })), { left: box.left, right: box.right, top: box.top, bg: darkScope ? '#090f1e' : '#ffffff' });
 
     // Uneluted warning.
     const stuck = sim.peaks.filter((pk) => !pk.eluted);
@@ -486,7 +491,8 @@ export function mount(el) {
           p.mode === 'gradient' ? `Apparent N ≈ ${nEst} (narrowed by gradient)` : `Plates on this peak N ≈ ${nEst}`,
           pk.compound.type === 'acid' ? `${Math.round(pk.fracNeutral * 100)}% neutral at pH ${p.pH.toFixed(1)} (pKa ${pk.compound.pKa})` : 'Neutral molecule: pH has little effect',
         ];
-        const bw = 305, bh = lines.length * 16 + 14;
+        ctx.font = '700 12.5px system-ui';
+        const bw = Math.min(box.width - 8, Math.max(...lines.map((l) => ctx.measureText(l).width)) + 22), bh = lines.length * 16 + 14;
         let bx = X(pk.tR) + 12; if (bx + bw > box.right) bx = X(pk.tR) - bw - 12;
         bx = Math.max(box.left + 4, bx);
         const by = box.top + 18;
@@ -496,7 +502,7 @@ export function mount(el) {
         ctx.fillRect(bx, by, bw, bh); ctx.strokeRect(bx, by, bw, bh);
         ctx.restore();
         ctx.textAlign = 'left'; ctx.fillStyle = '#0f172a';
-        lines.forEach((l, i) => { ctx.font = i ? '12px system-ui' : '700 12.5px system-ui'; ctx.fillText(l, bx + 10, by + 19 + i * 16); });
+        lines.forEach((l, i) => { ctx.font = i ? '12px system-ui' : '700 12.5px system-ui'; ctx.fillText(l, bx + 10, by + 19 + i * 16, bw - 18); });
       }
     }
   }
@@ -555,16 +561,14 @@ export function mount(el) {
   }
 
   function renderStats() {
-    const elutedWithNext = sim.sorted.filter((s, idx) => s.eluted && s.rsNext != null && sim.sorted[idx + 1]?.eluted);
-    const minRs = elutedWithNext.length ? Math.min(...elutedWithNext.map((s) => s.rsNext)) : Infinity;
+    const { rs: minRs, missing } = worstResolution(sim);
     const P = sim.pressure;
-    const pClass = P > 400 ? 'bad' : 'ok';
-    const pNote = P > 600 ? 'UHPLC range' : P > 400 ? 'above 400 bar HPLC' : 'normal';
+    const st = pressureStatus(P);
     el.querySelector('#stats').innerHTML = `
       <div class="stat"><div class="k">Dead time t₀</div><div class="v">${sim.geo.t0.toFixed(2)} min</div></div>
       <div class="stat"><div class="k">Column plates N</div><div class="v">${Math.round(sim.N).toLocaleString()}</div></div>
-      <div class="stat ${pClass}"><div class="k">Peak pressure (${pNote})</div><div class="v">${Math.round(P)} bar</div></div>
-      <div class="stat ${minRs >= 1.5 ? 'ok' : 'bad'}"><div class="k">Worst resolution</div><div class="v">${isFinite(minRs) ? minRs.toFixed(2) : '—'}</div></div>`;
+      <div class="stat ${st.level}"><div class="k">Peak pressure (${st.label})</div><div class="v">${Math.round(P).toLocaleString()} bar</div></div>
+      <div class="stat ${minRs >= 1.5 && !missing ? 'ok' : 'bad'}"><div class="k">Worst resolution${missing ? ` (${missing} peak${missing > 1 ? 's' : ''} never came out)` : ''}</div><div class="v">${isFinite(minRs) ? minRs.toFixed(2) : '—'}</div></div>`;
     el.querySelector('#legend').innerHTML = sim.peaks.map((pk) => `<span class="legend-item"><span class="swatch" style="background:${pk.compound.color}"></span>${pk.compound.name}</span>`).join('');
   }
 
@@ -598,12 +602,13 @@ export function mount(el) {
     const targetWrap = ctl.querySelector(`[data-wrap="${focusKey}"]`);
     if (targetWrap) {
       targetWrap.classList.add('ctl-highlight');
+      targetWrap.querySelector('input, select, button')?.focus({ preventScroll: true });
       targetWrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
   }
   const onResize = () => { drawPlot(); drawPressure(); };
   window.addEventListener('resize', onResize);
-  return () => window.removeEventListener('resize', onResize);
+  return () => { clearTimeout(dragTimer); window.removeEventListener('resize', onResize); };
 }
 
 function niceStep(x) {
@@ -630,7 +635,7 @@ function explain(key, a, b) {
       return `<b>Why:</b> a gradient raises % organic over time, so each compound waits near the inlet until the solvent gets strong enough to release it. A ${pb.gradTime > pa.gradTime ? 'longer, shallower' : 'shorter, steeper'} gradient raises solvent strength ${pb.gradTime > pa.gradTime ? 'more slowly, spreading peaks further apart (better resolution, longer run)' : 'faster, bunching peaks together (shorter run, less resolution)'}. ${caffLine}`;
     case 'mode':
       return pb.mode === 'gradient'
-        ? `<b>Why gradients exist:</b> with one fixed solvent, early peaks crowd together while late ones take forever and come out short and wide. A gradient starts weak to separate early peaks, then ramps stronger to push sticky ones out sharp.`
+        ? `<b>Why gradients exist:</b> with one fixed solvent you must compromise. Strong enough to move the greasy compounds, and the early peaks crowd together near t₀; weak enough to separate the early ones, and the greasy ones take forever and come out low and wide. A gradient starts weak to separate early peaks, then ramps stronger to push sticky ones out sharp.`
         : `<b>Isocratic</b> uses one fixed solvent mix. It is simple and reproducible, but late peaks grow wide and short, and very greasy compounds like ibuprofen may stay stuck on the column.`;
     case 'solvent':
       return `<b>Why:</b> methanol is a weaker reversed-phase solvent than acetonitrile, so you need more of it for the same retention. ${caffLine} Methanol-water mixtures are also more viscous (look at the pressure hump below), shifting peak pressure from ${Math.round(a.pressure)} to ${Math.round(b.pressure)} bar. Methanol also absorbs UV below ~205 nm.`;
@@ -639,23 +644,29 @@ function explain(key, a, b) {
       return `<b>Why:</b> aspirin (pKa 3.5) and ibuprofen (pKa 4.4) are weak acids. Below their pKa they stay neutral and greasy, sticking to C18. Above their pKa they ionize and prefer water. At pH ${fmt(pb.pH, 1)} aspirin is ${Math.round(aspB.fracNeutral * 100)}% neutral (was ${Math.round(aspA.fracNeutral * 100)}%), and its t<sub>R</sub> ${dir(aspA.tR, aspB.tR)} to ${fmt(aspB.tR)} min. Neutral caffeine and acetaminophen barely move.`;
     }
     case 'flow':
-      return `<b>Why:</b> ${pb.flow > pa.flow ? 'faster' : 'slower'} flow pushes the column volume through ${pb.flow > pa.flow ? 'sooner' : 'more slowly'}, so t₀ ${dir(a.geo.t0, b.geo.t0)} to ${fmt(b.geo.t0)} min. Pressure scales directly with flow: ${Math.round(a.pressure)} → ${Math.round(b.pressure)} bar. Plate count ${dir(a.N, b.N)} from ${Math.round(a.N).toLocaleString()} to ${Math.round(b.N).toLocaleString()} (see Module 2 for the van Deemter sweet spot).`;
-    case 'length':
-      return `<b>Why:</b> a ${pb.length > pa.length ? 'longer' : 'shorter'} column gives ${pb.length > pa.length ? 'more' : 'fewer'} plates (${Math.round(a.N).toLocaleString()} → ${Math.round(b.N).toLocaleString()}), while run time and pressure (${Math.round(a.pressure)} → ${Math.round(b.pressure)} bar) scale linearly. Resolution only grows with √L, so doubling length buys ~40% more resolution.`;
+      return `<b>Why:</b> ${pb.flow > pa.flow ? 'faster' : 'slower'} flow pushes the column volume through ${pb.flow > pa.flow ? 'sooner' : 'more slowly'}, so t₀ ${dir(a.geo.t0, b.geo.t0)} to ${fmt(b.geo.t0)} min. Pressure scales directly with flow: ${Math.round(a.pressure)} → ${Math.round(b.pressure)} bar. Plate count ${dir(a.N, b.N)} from ${Math.round(a.N).toLocaleString()} to ${Math.round(b.N).toLocaleString()} (see Module 2 for the van Deemter sweet spot). Peak areas ${dir(b.params.flow, a.params.flow)} too: the detector sees concentration, and at ${pb.flow > pa.flow ? 'faster flow each band spends less time' : 'slower flow each band spends longer'} in the cell. Standards and samples must run at the same flow, or the amounts come out wrong.`;
+    case 'length': {
+      const longer = pb.length > pa.length;
+      const lastA = Math.max(...a.peaks.map((q) => q.tR)), lastB = Math.max(...b.peaks.map((q) => q.tR));
+      const base = `<b>Why:</b> a ${longer ? 'longer' : 'shorter'} column gives ${longer ? 'more' : 'fewer'} plates (${Math.round(a.N).toLocaleString()} → ${Math.round(b.N).toLocaleString()}), and pressure and dead time change in step with length (${Math.round(a.pressure)} → ${Math.round(b.pressure)} bar). `;
+      return base + (pb.mode === 'gradient'
+        ? `The peaks move less than you might expect: the last one went from ${fmt(lastA)} to ${fmt(lastB)} min, and worst resolution from ${fmt(worstResolution(a).rs)} to ${fmt(worstResolution(b).rs)}. The gradient still takes ${pb.gradTime} minutes, and it is the rising solvent that releases each compound. To get the benefit of a longer column, make the gradient longer in proportion.`
+        : `With a fixed solvent, run time changes in step too (last peak ${fmt(lastA, 1)} → ${fmt(lastB, 1)} min), but resolution grows only with √length, so doubling the column buys about 40% more.`);
+    }
     case 'id':
-      return `<b>Why:</b> at the same flow rate, a narrower tube pushes liquid faster, so peaks elute sooner and pressure jumps (${Math.round(a.pressure)} → ${Math.round(b.pressure)} bar). Narrow 2.1 mm columns normally run at 0.2–0.4 mL/min, saving solvent while giving taller peaks.`;
+      return `<b>Why:</b> at the same flow rate, a narrower tube pushes liquid faster, so peaks elute sooner and pressure jumps (${Math.round(a.pressure)} → ${Math.round(b.pressure)} bar). Narrow 2.1 mm columns normally run at 0.2–0.4 mL/min. The same sample is then dissolved in far less liquid, so peaks are taller and you use less solvent.`;
     case 'dp':
       return `<b>Why:</b> smaller particles shorten diffusion trips inside pores, sharpening peaks: plates went from ${Math.round(a.N).toLocaleString()} to ${Math.round(b.N).toLocaleString()}. The trade-off is backpressure scaling with 1/d² (${Math.round(a.pressure)} → ${Math.round(b.pressure)} bar).`;
     case 'temp': {
       const warmer = pb.temp > pa.temp;
-      return `<b>Why:</b> ${warmer ? 'warmer liquid is thinner' : 'cooler liquid is thicker'}, so pressure ${dir(a.pressure, b.pressure, 'rose', 'dropped')} from ${Math.round(a.pressure)} to ${Math.round(b.pressure)} bar, and diffusion ${warmer ? 'speeds up' : 'slows down'}. ${warmer ? 'Warmer' : 'Cooler'} molecules ${warmer ? 'escape C18 more easily' : 'cling to C18 longer'}, so retention ${dir(caffA.tR, caffB.tR, 'increased', 'dropped')}. ${caffLine} That is why a stable column oven is essential.`;
+      return `<b>Why:</b> ${warmer ? 'warmer liquid is thinner' : 'cooler liquid is thicker'}, so pressure ${dir(a.pressure, b.pressure, 'rose', 'dropped')} from ${Math.round(a.pressure)} to ${Math.round(b.pressure)} bar, and diffusion ${warmer ? 'speeds up' : 'slows down'}. ${warmer ? 'Warmer' : 'Cooler'} molecules ${warmer ? 'spend less of their time on the C18 (sticking releases heat, so warmth works against it)' : 'spend more of their time on the C18'}, so retention ${dir(caffA.tR, caffB.tR, 'increased', 'dropped')}. ${caffLine} That is why a stable column oven is essential.`;
     }
     case 'injVol': {
       const bigger = pb.injVol > pa.injVol;
       return `<b>Why:</b> peak area tracks total mass injected, so areas ${bigger ? 'grew' : 'shrank'} in proportion to volume. Because the injection itself is a liquid plug, a ${bigger ? 'larger plug widens' : 'smaller plug sharpens'} early narrow peaks: the first peak’s width went from ${fmt(a.sorted[0].w50 * 60, 1)} to ${fmt(b.sorted[0].w50 * 60, 1)} s.`;
     }
     case 'lambda':
-      return `<b>Why:</b> Beer–Lambert law (A = ε · path · concentration) depends on each compound’s wavelength spectrum: acetaminophen peaks near 245 nm, caffeine near 273 nm, ibuprofen near 222 nm. Concentrations did not change — only how strongly each compound absorbs at ${pb.lambda} nm.`;
+      return `<b>Why:</b> Beer–Lambert law (A = ε · path · concentration) depends on each compound’s wavelength spectrum: the main bands are near 245 nm for acetaminophen, 273 nm for caffeine and 222 nm for ibuprofen. Concentrations did not change, only how strongly each compound absorbs at ${pb.lambda} nm.${pb.lambda < 212 ? ' Down here nearly everything absorbs strongly, including solvents and impurities, so you gain signal but lose the ability to tell compounds apart.' : ''}`;
     case 'runTime':
       return `<b>Tip:</b> run time only sets how long you record. Any compound still on the column when the run stops can elute during the <i>next</i> injection as a wide ghost peak.`;
     default:
