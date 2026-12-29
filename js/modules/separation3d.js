@@ -1,15 +1,20 @@
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { COMPOUNDS, DEFAULTS, retentionFactor } from '../chem.js';
 import { setupCanvas } from '../plot.js';
 import { syncRangeFill } from '../ui.js';
-import { applyStudioEnv, makeGlowSprite, fitWidth } from '../scene-env.js';
+import {
+  createStage, brushed, steel, darkSteel, graphite, cutFace, peek, glass, ball, coated,
+  put, cutaway, ring, rod, turned, plate, roundRect, rounded, knurl, route, decal, shadowFloor,
+  packSpheres, moleculeShape, seeded,
+} from '../lab3d.js';
 import { mountQuiz } from '../quiz-ui.js';
 
 const SHOWN = ['acet', 'caff', 'asp'];
 const PER = 75;               // molecules per compound
 const LEN = 20;               // column length in scene units
-const RAD = 1.45;             // column radius
+const RAD = 1.75;             // column radius
+const FLOOR = -4.4;           // bench height
+const CELL = LEN / 2 + 6.4;   // where the detector cell sits
 const FLOW_V = 4;             // mobile phase speed, units per second
 const MEAN_STUCK = 0.35;      // average seconds a molecule stays stuck each time
 
@@ -17,11 +22,11 @@ export function mount(el) {
   el.innerHTML = `
     <h1>Why separation happens</h1>
     <p class="question">Why do two compounds in the same vial come out at different times?</p>
-    <p class="lead">Every molecule rides the same flowing solvent (faint blue streaks). The beads are coated with C18: oily chains, 18 carbons long. Oil and water do not mix, so the greasier a molecule is, the more it prefers the coating to the watery solvent, and the more of its time it spends stuck. A larger dot is stuck right now.</p>
+    <p class="lead">Every molecule rides the same flowing solvent (blue streaks). The steel tube is cut open so you can see the packed beads. They are coated with C18: oily chains, 18 carbons long. Oil and water do not mix, so the greasier a molecule is, the more it prefers the coating to the watery solvent, and the more of its time it spends stuck. A molecule sitting still on a bead is stuck right now.</p>
     <div class="grid lab live">
       <div class="panel controls">
         <label>% organic in the mobile phase <span class="val" id="pctv"></span></label>
-        <input type="range" id="pct" min="30" max="70" step="1" value="45">
+        <input type="range" id="pct" min="15" max="60" step="1" value="30">
         <label>Playback speed <span class="val" id="spdv"></span></label>
         <input type="range" id="spd" min="0.5" max="4" step="0.5" value="1.5">
         <div class="btn-row">
@@ -39,11 +44,14 @@ export function mount(el) {
       </div>
       <div class="live-main">
         <div class="stage live-first" id="stage">
-          <div class="overlay" id="ov">Inlet (left) → solvent flows → UV detector cell (right)</div>
+          <div class="overlay" id="ov">Solvent flows left to right</div>
           <div class="stage-bar" id="camBar">
-            <button class="stage-btn on" data-cam="overview">Overview</button>
-            <button class="stage-btn" data-cam="inside">Close-up inside</button>
-            <button class="stage-btn" data-cam="detector">Detector cell</button>
+            <div class="btn-group"><button class="stage-btn" id="names">Names</button></div>
+            <div class="btn-group">
+              <button class="stage-btn on" data-cam="overview">Whole column</button>
+              <button class="stage-btn" data-cam="inside">Close-up inside</button>
+              <button class="stage-btn" data-cam="detector">Detector cell</button>
+            </div>
           </div>
         </div>
         <div class="panel live-rest" style="margin-top:14px">
@@ -59,127 +67,111 @@ export function mount(el) {
   const pctEl = el.querySelector('#pct');
   const spdEl = el.querySelector('#spd');
 
-  // Scene & studio lighting.
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.1;
-  stage.appendChild(renderer.domElement);
-
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x090f1e);
-  scene.fog = new THREE.FogExp2(0x090f1e, 0.014);
-  const disposeEnv = applyStudioEnv(renderer, scene);
-
-  const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
-  const camTarget = new THREE.Vector3(0.5, 0, 0);
-  const camGoalPos = new THREE.Vector3(-3, 6.5, 22);
-  const camGoalTgt = new THREE.Vector3(0.5, 0, 0);
-  let camLerping = false;
-  camera.position.copy(camGoalPos);
-
-  const controls = new OrbitControls(camera, renderer.domElement);
-  controls.target.copy(camTarget);
-  controls.enableDamping = true;
-  controls.minDistance = 3; controls.maxDistance = 60; controls.maxPolarAngle = Math.PI * 0.6;
-  controls.addEventListener('start', () => { camLerping = false; });
-
-  scene.add(new THREE.HemisphereLight(0x93c5fd, 0x0f172a, 0.75));
-  const key = new THREE.DirectionalLight(0xffffff, 1.5);
-  key.position.set(6, 12, 10);
-  scene.add(key);
-  const rim = new THREE.DirectionalLight(0x38bdf8, 0.9);
-  rim.position.set(-10, -4, -8);
-  scene.add(rim);
-
-  // Subtle lab floor grid.
-  const grid = new THREE.GridHelper(48, 32, 0x1e293b, 0x111a2e);
-  grid.position.y = -3.4;
-  scene.add(grid);
-
-  // Glass/steel column with hex end fittings.
-  const shell = new THREE.Mesh(
-    new THREE.CylinderGeometry(RAD, RAD, LEN, 48, 1, true),
-    new THREE.MeshPhysicalMaterial({
-      color: 0xbae6fd, transparent: true, opacity: 0.13,
-      side: THREE.DoubleSide, roughness: 0.08, metalness: 0.1, clearcoat: 1,
-      depthWrite: false, // otherwise the glass hides the beads whenever it happens to draw first
-    }),
-  );
-  shell.rotation.z = Math.PI / 2;
-  scene.add(shell);
-
-  // End rings & hex fittings.
-  const steel = new THREE.MeshStandardMaterial({ color: 0xb0bac8, metalness: 0.85, roughness: 0.25 });
-  const darkSteel = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.8, roughness: 0.35 });
-  for (const s of [-1, 1]) {
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(RAD * 1.18, RAD * 1.18, 0.55, 32), steel);
-    cap.rotation.z = Math.PI / 2; cap.position.x = s * (LEN / 2 + 0.28); scene.add(cap);
-    const hex = new THREE.Mesh(new THREE.CylinderGeometry(RAD * 0.72, RAD * 0.72, 0.5, 6), darkSteel);
-    hex.rotation.z = Math.PI / 2; hex.position.x = s * (LEN / 2 + 0.8); scene.add(hex);
-    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 3.2, 14), steel);
-    tube.rotation.z = Math.PI / 2; tube.position.x = s * (LEN / 2 + 2.4); scene.add(tube);
-  }
-
-  // UV Detector flow cell at the outlet: glows with the active eluting compound!
-  const detGroup = new THREE.Group();
-  detGroup.position.x = LEN / 2 + 4.3;
-  const detBody = new THREE.Mesh(
-    new THREE.BoxGeometry(1.5, 1.7, 1.5),
-    new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.3, roughness: 0.35, transparent: true, opacity: 0.35, depthWrite: false }),
-  );
-  const detMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 0.55, roughness: 0.2 });
-  const detCore = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 1.76, 20), detMat);
-  const detBeam = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.08, 0.08, 2.4, 12),
-    new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.55 }),
-  );
-  const detGlow = makeGlowSprite(0x38bdf8, 3.2, 0.55);
-  detGroup.add(detBody, detCore, detBeam, detGlow);
-  scene.add(detGroup);
-
-  // Packing: porous silica beads coated in C18.
-  const NP = 900;
-  const beads = new THREE.InstancedMesh(
-    new THREE.SphereGeometry(0.2, 12, 10),
-    new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.85, transparent: true, opacity: 0.42 }),
-    NP,
-  );
-  const m4 = new THREE.Matrix4();
-  for (let i = 0; i < NP; i++) {
-    const [y, z] = randDisk(RAD * 0.92);
-    m4.makeTranslation(-LEN / 2 + Math.random() * LEN, y, z);
-    beads.setMatrixAt(i, m4);
-  }
-  scene.add(beads);
-
-  // Animated mobile-phase solvent streaks so you can see constant flow speed.
-  const NSTREAM = 110;
-  const streamMesh = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.018, 0.018, 0.75, 6),
-    new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.28 }),
-    NSTREAM,
-  );
-  const streams = Array.from({ length: NSTREAM }, () => {
-    const [y, z] = randDisk(RAD * 0.88);
-    return { x: -LEN / 2 + Math.random() * LEN, y, z };
+  const lab = createStage(stage, {
+    label: 'Cut-away HPLC column packed with silica beads. Colored molecules travel left to right and pause on the beads.',
+    reach: 20, minDistance: 3, maxDistance: 70, maxTilt: 1.75,
+    views: {
+      overview: { target: [2.1, -0.9, 0], turn: -0.22, tilt: 0.3, w: 36.5, h: 11.5 },
+      inside: { target: [0, -0.1, 0.2], turn: -0.1, tilt: 0.42, w: 8, h: 4.9 },
+      detector: { target: [CELL - 1.2, 0.1, 0], turn: 0.3, tilt: 0.24, w: 10.5, h: 7.6 },
+    },
   });
+  const { scene } = lab;
+  const metal = brushed(), hub = steel(), dark = graphite(), face = cutFace();
+  const column = new THREE.Group(); // everything here is built standing up, then laid on its side: up becomes right
+  column.rotation.z = -Math.PI / 2;
+  scene.add(column);
+
+  // The saw cut: steel remains below and behind, so you look straight onto the packed bed.
+  const FROM = 0.73, SWEEP = 3.38;
+  column.add(cutaway(ring(RAD, RAD + 0.42, -LEN / 2 - 0.3, LEN / 2 + 0.3, 0.04), FROM, SWEEP, metal, face));
+  for (const s of [-1, 1]) {
+    const Y = (d) => s * (LEN / 2 + d);
+    let nut = [[RAD + 0.44, Y(-1.1)], [2.66, Y(-1.1)], [2.75, Y(-1)], [2.75, Y(0.5)], [2.62, Y(0.62)], [2.62, Y(0.74)], [2.75, Y(0.86)], [2.75, Y(1.5)], [2.6, Y(1.66)],
+      [1.1, Y(1.66)], [1.04, Y(1.72)], [1.04, Y(2.3)], [0.96, Y(2.38)], [0.46, Y(2.38)], [0.46, Y(1.35)], [0.12, Y(1.1)], [0.12, Y(0.85)], [RAD - 0.1, Y(0.58)], [RAD + 0.44, Y(0.58)]];
+    if (s < 0) nut = nut.reverse();
+    column.add(cutaway(nut, FROM, SWEEP, hub, face));
+    // Frit: a disc of sintered steel that keeps the beads in.
+    const frit = put(column, turned(rod(RAD, Math.min(Y(0.02), Y(0.4)), Math.max(Y(0.02), Y(0.4)), 0.02), { from: FROM, sweep: SWEEP }), darkSteel({ roughness: 0.75, metalness: 0.7 }));
+    frit.material.side = THREE.DoubleSide;
+    // Finger-tight fitting and its tubing.
+    put(column, knurl(0.78, 0.95), peek(), [0, Y(3.05), 0]);
+    put(column, turned(rod(0.44, Math.min(Y(1.4), Y(2.7)), Math.max(Y(1.4), Y(2.7)))), peek());
+    put(column, turned(rod(0.4, Math.min(Y(3.5), Y(4)), Math.max(Y(3.5), Y(4)), 0.08)), peek());
+  }
+  const line = (pts) => put(scene, new THREE.TubeGeometry(route(pts, 0.9), 90, 0.13, 14), steel());
+  line([[-LEN / 2 - 1.2, 0, 0], [-LEN / 2 - 5.2, 0, 0], [-LEN / 2 - 5.2, FLOOR + 0.4, -1.6], [-LEN / 2 - 8.5, FLOOR + 0.2, -3]]);
+  line([[LEN / 2 + 1.2, 0, 0], [CELL - 1.5, 0, 0]]);
+  line([[CELL + 1.5, 0, 0], [CELL + 2.7, 0, 0], [CELL + 2.7, FLOOR, 0.6]]);
+
+  // Cradles and bench.
+  for (const x of [-7.6, 7.6]) {
+    put(scene, rounded(1.1, 0.3, 3.4, 0.1), dark, [x, FLOOR + 0.15, 0]);
+    put(scene, rounded(0.7, -FLOOR - 1.7, 1, 0.12), dark, [x, (FLOOR - 1.7) / 2, 0]);
+    put(scene, turned(ring(RAD + 0.43, RAD + 0.72, x - 0.4, x + 0.4, 0.06), { closed: true, from: 1.15, sweep: 2.75 }), dark, null, { turn: [0, 0, -Math.PI / 2] }).material.side = THREE.DoubleSide;
+  }
+  scene.add(shadowFloor(FLOOR));
+
+  // Detector cell: lamp above, quartz cell across the middle, light sensor below.
+  const det3d = new THREE.Group(); det3d.position.x = CELL; scene.add(det3d);
+  put(det3d, plate(roundRect(3, 4.6, 0.25), 1.5, { holes: [roundRect(1.9, 2.1, 0.12).reverse()], bevel: 0.05 }), dark, [0, 0, -0.1]);
+  put(det3d, rounded(2.6, 4.2, 0.2, 0.06), graphite({ color: '#1a2027' }), [0, 0, -0.85]);
+  put(det3d, rounded(1.6, -FLOOR - 2.3, 1.1, 0.1), dark, [0, (FLOOR - 2.3) / 2, -0.1]);
+  put(det3d, rounded(2.6, 0.3, 2.4, 0.1), dark, [0, FLOOR + 0.15, -0.1]);
+  for (const s of [-1, 1]) {
+    put(det3d, turned(ring(0.14, 0.62, -0.28, 0.28, 0.05), { closed: true }), hub, [s * 0.98, 0, 0.1], { turn: [0, 0, Math.PI / 2] });
+    put(det3d, turned(ring(0.3, 0.55, -0.12, 0.12, 0.04), { closed: true }), hub, [0, s * 0.98, 0.1]);
+  }
+  const quartz = put(det3d, new THREE.CylinderGeometry(0.42, 0.42, 1.5, 40, 1, true), glass({ color: '#9cc6d6', body: 0.12, edge: 0.7 }), [0, 0, 0.1], { turn: [0, 0, Math.PI / 2], cast: false });
+  quartz.renderOrder = 4;
+  const beamMat = new THREE.MeshBasicMaterial({ color: '#8b5cf6', transparent: true, opacity: 0.75, depthWrite: false });
+  put(det3d, new THREE.CylinderGeometry(0.2, 0.2, 0.62, 20), beamMat, [0, 0.72, 0.1], { cast: false, receive: false });
+  const beamOut = beamMat.clone();
+  put(det3d, new THREE.CylinderGeometry(0.2, 0.2, 1.45, 20), beamOut, [0, -0.32, 0.1], { cast: false, receive: false });
+  const lampTag = decal(['UV lamp'], 1.3, 0.34, { ink: '#d8c7ff', size: 0.72 }), diodeTag = decal(['Light sensor'], 1.7, 0.34, { ink: '#cfe3ee', size: 0.72 });
+  put(det3d, lampTag.geometry, lampTag.material, [0, 1.66, 0.67], { cast: false });
+  put(det3d, diodeTag.geometry, diodeTag.material, [0, -1.66, 0.67], { cast: false });
+
+  // The packed bed, sawn level with the axis. Molecules run across the open face.
+  const rnd = seeded(11);
+  const tiltQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.72);
+  const bed = new THREE.Group(); bed.quaternion.copy(tiltQ); scene.add(bed); // in here +z points out of the cut face
+  const BEAD = 0.28, DEEP = 3 * BEAD;
+  const packed = packSpheres(660, BEAD, [[-LEN / 2 + 0.2, -RAD + BEAD, -DEEP], [LEN / 2 - 0.2, RAD - BEAD, 0]], rnd, {
+    keep(v) { const r = Math.hypot(v.y, v.z), m = RAD - BEAD; if (r > m) { v.y *= m / r; v.z *= m / r; } },
+  });
+  const NB = packed.length / 3;
+  const beads = new THREE.InstancedMesh(new THREE.SphereGeometry(BEAD, 22, 16), coated(), NB);
+  beads.castShadow = beads.receiveShadow = true;
+  const m4 = new THREE.Matrix4(), tone = new THREE.Color();
+  const top = []; // beads on the open face, sorted into slices, for molecules to land on
+  for (let i = 0; i < NB; i++) {
+    const [x, y, z] = [packed[i * 3], packed[i * 3 + 1], packed[i * 3 + 2]];
+    beads.setMatrixAt(i, m4.makeTranslation(x, y, z));
+    beads.setColorAt(i, tone.setScalar(0.9 + rnd() * 0.1));
+    if (z > -BEAD * 1.4) (top[Math.floor(x + LEN / 2)] ||= []).push([x, y, z]);
+  }
+  bed.add(beads);
+
+  const NSTREAM = 80;
+  const streamMesh = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.022, 0.6, 3, 6).rotateZ(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#2f8fd0', transparent: true, opacity: 0.55, depthWrite: false }), NSTREAM);
+  const streams = Array.from({ length: NSTREAM }, () => ({ x: (rnd() - 0.5) * LEN, y: (rnd() - 0.5) * 2 * (RAD - 0.2), z: 0.3 + rnd() * 0.45 }));
   streamMesh.frustumCulled = false;
-  scene.add(streamMesh);
+  bed.add(streamMesh);
 
   // Molecules.
   const groups = SHOWN.map((id) => {
     const c = COMPOUNDS.find((q) => q.id === id);
-    const mat = new THREE.MeshStandardMaterial({ color: c.color, emissive: c.color, emissiveIntensity: 0.45, roughness: 0.25 });
-    const mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.115, 12, 10), mat, PER);
-    // three.js caches the bounds from the injection point, so without this the molecules
-    // vanish whenever the inlet is off screen.
-    mesh.frustumCulled = false;
-    scene.add(mesh);
-    return { c, mat, mesh, mols: [], hist: [], k: 1, stuckTime: 0, moveTime: 0, recentExit: 0 };
+    const mat = ball(c.color);
+    const mesh = new THREE.InstancedMesh(moleculeShape(id, 0.12), mat, PER);
+    mesh.frustumCulled = false; mesh.castShadow = true;
+    bed.add(mesh);
+    const inCell = new THREE.InstancedMesh(mesh.geometry, mat, PER);
+    inCell.frustumCulled = false; det3d.add(inCell);
+    return { c, mat, mesh, inCell, mols: [], hist: [], k: 1, stuckTime: 0, moveTime: 0, recentExit: 0 };
   });
 
-  let simTime = 0, paused = false, raf = 0, spotlightId = null;
+  let simTime = 0, paused = false, spotlightId = null;
   const HIST_BIN = 0.5;
 
   function params() { return { ...DEFAULTS, mode: 'isocratic', pctB: Number(pctEl.value) }; }
@@ -192,11 +184,26 @@ export function mount(el) {
       g.hist = new Array(80).fill(0);
       g.stuckTime = 0; g.moveTime = 0; g.recentExit = 0;
       g.mols = Array.from({ length: PER }, () => {
-        const [y, z] = randDisk(RAD * 0.85);
-        return { x: -LEN / 2 + Math.random() * 0.55, y, z, stuck: false, done: false };
+        const y = (Math.random() - 0.5) * 2 * (RAD - 0.25), z = 0.2 + Math.random() * 0.4;
+        return { x: -LEN / 2 + 0.1 + Math.random() * 0.5, y, z, stuck: false, done: false, out: 0, spin: Math.random() * 6, at: null };
       });
     }
     updateReadout();
+  }
+
+  // Stick to the closest bead on the open face, on the side the molecule came from.
+  const tmp = new THREE.Vector3();
+  function land(m) {
+    m.stuck = true;
+    const s = Math.floor(m.x + LEN / 2);
+    let best = null, d2 = 1e9;
+    for (let i = s - 1; i <= s + 1; i++) for (const b of top[i] || []) {
+      const q = (b[0] - m.x) ** 2 + (b[1] - m.y) ** 2 + (b[2] - m.z) ** 2;
+      if (q < d2) { d2 = q; best = b; }
+    }
+    if (!best) { m.at = [m.x, m.y, 0.1]; return; }
+    tmp.set(m.x - best[0], m.y - best[1], Math.max(0.12, m.z - best[2])).setLength(BEAD + 0.09);
+    m.at = [best[0] + tmp.x, best[1] + tmp.y, best[2] + tmp.z];
   }
 
   function step(dt) {
@@ -213,17 +220,16 @@ export function mount(el) {
       const pRelease = 1 - Math.exp(-release * dt);
       const pGrab = 1 - Math.exp(-grab * dt);
       for (const m of g.mols) {
-        if (m.done) continue;
+        if (m.done) { m.out += dt; continue; }
         if (m.stuck) {
           g.stuckTime += dt;
-          if (Math.random() < pRelease) m.stuck = false;
+          if (Math.random() < pRelease) { m.stuck = false; m.z = 0.2 + Math.random() * 0.4; }
         } else {
           g.moveTime += dt;
           m.x += FLOW_V * dt * (0.7 + Math.random() * 0.6);
-          m.y += (Math.random() - 0.5) * 0.22; m.z += (Math.random() - 0.5) * 0.22;
-          const r = Math.hypot(m.y, m.z);
-          if (r > RAD * 0.9) { m.y *= (RAD * 0.9) / r; m.z *= (RAD * 0.9) / r; }
-          if (Math.random() < pGrab) m.stuck = true;
+          m.y = Math.max(-RAD + 0.25, Math.min(RAD - 0.25, m.y + (Math.random() - 0.5) * 0.12));
+          m.z = Math.max(0.12, Math.min(0.65, m.z + (Math.random() - 0.5) * 0.08));
+          if (Math.random() < pGrab) land(m);
           if (m.x >= LEN / 2) {
             m.done = true;
             g.recentExit = Math.min(1, g.recentExit + 0.35);
@@ -237,47 +243,39 @@ export function mount(el) {
   }
 
   const dummy = new THREE.Object3D();
-  const baseColor = new THREE.Color(0x38bdf8);
-  const mixColor = new THREE.Color();
-
-  function syncMeshes() {
-    for (let i = 0; i < NSTREAM; i++) {
-      const s = streams[i];
-      dummy.position.set(s.x, s.y, s.z);
-      dummy.rotation.set(0, 0, Math.PI / 2);
-      dummy.scale.setScalar(1);
-      dummy.updateMatrix();
-      streamMesh.setMatrixAt(i, dummy.matrix);
-    }
+  function syncMeshes(dt = 0) {
+    dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(1);
+    streams.forEach((s, i) => { dummy.position.set(s.x, s.y, s.z); dummy.updateMatrix(); streamMesh.setMatrixAt(i, dummy.matrix); });
     streamMesh.instanceMatrix.needsUpdate = true;
 
-    let strongest = null;
+    const ease = dt ? 1 - Math.exp(-dt * 16) : 1;
+    let dim = 0;
     for (const g of groups) {
-      const dim = spotlightId && spotlightId !== g.c.id;
-      g.mat.opacity = dim ? 0.14 : 1;
-      g.mat.transparent = dim;
+      const faded = spotlightId && spotlightId !== g.c.id;
+      g.mat.opacity = faded ? 0.16 : 1;
+      if (g.mat.transparent !== !!faded) { g.mat.transparent = !!faded; g.mat.needsUpdate = true; }
       g.mols.forEach((m, i) => {
-        dummy.position.set(m.x, m.y, m.z);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.setScalar(m.done ? 0.0001 : m.stuck ? 1.65 : 0.95);
+        const goal = m.stuck && m.at ? m.at : [m.x, m.y, m.z];
+        if (!m.show || goal[0] < m.show[0] - 3) m.show = [...goal];
+        for (let k = 0; k < 3; k++) m.show[k] += (goal[k] - m.show[k]) * (k === 0 && !m.stuck ? Math.max(ease, 0.5) : ease);
+        if (!m.stuck) m.spin += dt * 2.2;
+        dummy.position.fromArray(m.show);
+        dummy.rotation.set(m.spin * 0.7, m.spin, m.spin * 0.4);
+        dummy.scale.setScalar(m.done ? 0 : 1);
         dummy.updateMatrix();
         g.mesh.setMatrixAt(i, dummy.matrix);
+        // Out of the column: a quick trip down the tubing, then in view as it crosses the cell.
+        const q = m.done ? (m.out - 0.25) / 0.45 : 2;
+        const inside = q > 0 && q < 1;
+        dummy.position.set(-0.7 + q * 1.4, Math.sin(i * 7.3) * 0.22, 0.1 + Math.cos(i * 4.1) * 0.22);
+        dummy.scale.setScalar(inside ? 0.85 : 0);
+        dummy.updateMatrix();
+        g.inCell.setMatrixAt(i, dummy.matrix);
+        if (inside) dim += 0.16;
       });
-      g.mesh.instanceMatrix.needsUpdate = true;
-      if (!strongest || g.recentExit > strongest.recentExit) strongest = g;
+      g.mesh.instanceMatrix.needsUpdate = g.inCell.instanceMatrix.needsUpdate = true;
     }
-
-    // Pulse detector cell color when molecules exit.
-    if (strongest && strongest.recentExit > 0.05) {
-      mixColor.set(strongest.c.color);
-      detMat.color.copy(baseColor).lerp(mixColor, strongest.recentExit);
-      detMat.emissive.copy(detMat.color);
-      detMat.emissiveIntensity = 0.55 + strongest.recentExit * 1.4;
-    } else {
-      detMat.color.copy(baseColor);
-      detMat.emissive.copy(baseColor);
-      detMat.emissiveIntensity = 0.45;
-    }
+    beamOut.opacity += (0.75 * Math.exp(-dim) + 0.05 - beamOut.opacity) * 0.3; // less light gets through
   }
 
   function drawDetector() {
@@ -342,43 +340,49 @@ export function mount(el) {
     el.querySelector('#why').innerHTML = `<b>Why:</b> all three ride the same solvent at the same speed while moving. What differs is how greasy they are: ${a.c.name} has more water-loving groups, so water holds on to it, while ${c.c.name} would rather sit on the oily C18. ${a.c.name} is stuck only about ${Math.round(100 * a.k / (1 + a.k))}% of the time, so it reaches the detector first. ${c.c.name} is stuck about ${Math.round(100 * c.k / (1 + c.k))}% of the time, so it lags far behind. Each molecule’s stops are random, so molecules of the same compound drift apart a little: that spreading is the peak width. Raise the % organic and every molecule lets go sooner, so all of them speed up.`;
   }
 
-  function resize() {
-    const w = stage.clientWidth, h = stage.clientHeight;
-    renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
-    drawDetector();
-  }
+  let readoutTick = 0;
+  lab.onFrame((dt) => {
+    if (paused) return;
+    const sub = Number(spdEl.value);
+    const n = Math.ceil(sub * 2);
+    for (let i = 0; i < n; i++) step((dt * sub) / n);
+    syncMeshes(dt * sub);
+    readoutTick += dt;
+    if (readoutTick > 0.25) { readoutTick = 0; updateReadout(); drawDetector(); }
+  });
 
-  let last = performance.now(), readoutTick = 0;
-  function loop(now) {
-    raf = requestAnimationFrame(loop);
-    const dt = Math.min(0.05, (now - last) / 1000); last = now;
-    if (!paused) {
-      const sub = Number(spdEl.value);
-      const n = Math.ceil(sub * 2);
-      for (let i = 0; i < n; i++) step((dt * sub) / n);
-      syncMeshes();
-      readoutTick += dt;
-      if (readoutTick > 0.25) { readoutTick = 0; updateReadout(); drawDetector(); }
-    }
-    if (camLerping) {
-      camera.position.lerp(camGoalPos, 0.08);
-      controls.target.lerp(camGoalTgt, 0.08);
-      if (camera.position.distanceTo(camGoalPos) < 0.08) camLerping = false;
-    }
-    controls.update();
-    renderer.render(scene, camera);
-  }
+  const P = (x, y, z) => new THREE.Vector3(x, y, z);
+  const NAMES = {
+    overview: [
+      { text: 'From the autosampler', at: P(-LEN / 2 - 5.2, -2, -0.8), side: 'bottom' },
+      { text: 'Finger-tight fitting', at: P(-LEN / 2 - 3, -0.4, 0.6), side: 'top' },
+      { text: 'Frit: holds the beads in', at: P(-LEN / 2 - 0.2, 0.4, 0.7), side: 'top' },
+      { text: 'Steel tube, cut open', at: P(-3, -1.75, 1.2), side: 'bottom' },
+      { text: 'Packed silica beads', at: P(4, 0.7, 0.6), side: 'top' },
+      { text: 'UV detector cell', at: P(CELL, 0.5, 0.6), side: 'top' },
+      { text: 'To waste', at: P(CELL + 2.7, -2.2, 0.3), side: 'bottom' },
+    ],
+    inside: [
+      { text: 'Silica bead', at: () => tmp.fromArray(near).applyQuaternion(tiltQ).clone(), side: 'left' },
+      { text: 'Oily C18 coat', at: () => tmp.fromArray(near2).add(P(0, 0.2, 0.12)).applyQuaternion(tiltQ).clone(), side: 'right' },
+      { text: 'Steel wall', at: P(2.2, -1.75, 1.15), side: 'right' },
+    ],
+    detector: [
+      { text: 'UV light in', at: P(CELL, 0.75, 0.3), side: 'right' },
+      { text: 'Quartz cell', at: P(CELL + 0.5, 0.2, 0.5), side: 'right' },
+      { text: 'Light that got through', at: P(CELL, -0.75, 0.3), side: 'right' },
+    ],
+  };
+  const face3 = top.flat().sort((p, q) => q[2] - p[2]).slice(0, 160);
+  const nearest = (x, y) => face3.reduce((p, q) => (Math.hypot(p[0] - x, p[1] - y) < Math.hypot(q[0] - x, q[1] - y) ? p : q));
+  const near = nearest(-1.9, 0.5), near2 = nearest(1.9, 0.4);
 
-  function setCam(mode) {
-    if (mode === 'overview') { camGoalPos.set(-3, 6.5, 22); camGoalTgt.set(0.5, 0, 0); fitWidth(camera, camGoalPos, camGoalTgt, 15.5); }
-    else if (mode === 'inside') { camGoalPos.set(0, 1.8, 5.2); camGoalTgt.set(0, 0, 0); }
-    else if (mode === 'detector') { camGoalPos.set(LEN / 2 + 1.5, 3.2, 8.5); camGoalTgt.set(LEN / 2 + 3.5, 0, 0); }
-  }
   el.querySelector('#camBar').addEventListener('click', (e) => {
-    const b = e.target.closest('button[data-cam]'); if (!b) return;
-    for (const x of el.querySelectorAll('#camBar button')) x.classList.toggle('on', x === b);
-    setCam(b.dataset.cam);
-    camLerping = true;
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.id === 'names') { lab.labels.show(!lab.labels.shown); b.classList.toggle('on', lab.labels.shown); return; }
+    for (const x of el.querySelectorAll('#camBar [data-cam]')) x.classList.toggle('on', x === b);
+    lab.setView(b.dataset.cam);
+    lab.labels.set(NAMES[b.dataset.cam]);
   });
 
   el.querySelector('#readout').addEventListener('click', (e) => {
@@ -392,23 +396,13 @@ export function mount(el) {
   el.querySelector('#inject').addEventListener('click', () => { inject(); drawDetector(); });
   el.querySelector('#pause').addEventListener('click', (e) => { paused = !paused; e.target.textContent = paused ? 'Play' : 'Pause'; });
   el.querySelector('#pack').addEventListener('change', (e) => { beads.visible = e.target.checked; });
-  window.addEventListener('resize', resize);
+  window.addEventListener('resize', drawDetector);
 
-  resize(); setCam('overview'); camera.position.copy(camGoalPos);
-  inject(); syncMeshes(); drawDetector();
+  inject(); syncMeshes(); lab.start(); lab.labels.set(NAMES.overview);
+  el.querySelector('#names').classList.toggle('on', lab.labels.shown);
+  drawDetector();
   mountQuiz(el, 'separation');
-  raf = requestAnimationFrame(loop);
-
-  return () => {
-    cancelAnimationFrame(raf);
-    window.removeEventListener('resize', resize);
-    disposeEnv(); controls.dispose(); renderer.dispose();
-  };
-}
-
-function randDisk(r) {
-  const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * r;
-  return [Math.cos(a) * d, Math.sin(a) * d];
+  return () => { window.removeEventListener('resize', drawDetector); lab.dispose(); };
 }
 
 function smooth(arr) {

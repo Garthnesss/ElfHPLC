@@ -74,7 +74,7 @@ const PRESETS = [
   {
     id: 'iso-crowd', label: 'Isocratic: no strength fits all',
     params: { ...DEFAULTS, mode: 'isocratic', pctB: 40, runTime: 25 },
-    why: '<b>Why gradients exist:</b> no single solvent strength suits all five compounds. At a fixed 40% ACN the first two peaks are out within 8 minutes, aspirin takes 21 and comes out low and wide, and methylparaben and ibuprofen are still on the column when the run ends (ibuprofen would need over 7 hours). Make it stronger to rush ibuprofen out and the early peaks pile up near t₀. A gradient does both jobs in one run.',
+    why: '<b>Why gradients exist:</b> no single solvent strength suits all five compounds. At a fixed 40% ACN acetaminophen and caffeine are out within 3 minutes, aspirin takes 7, methylparaben takes 12 and comes out low and wide, and ibuprofen is still on the column when the run ends (it would need over an hour). Make it stronger to rush ibuprofen out and the early peaks pile up near t₀. A gradient does both jobs in one run.',
   },
   {
     id: 'big-inj', label: 'Overloaded injection (80 µL)',
@@ -168,7 +168,7 @@ export function mount(el) {
             <summary>Show the math</summary>
             <p><b>Dead time</b> t₀ is how long unretained solvent takes to cross the column: column volume × porosity ÷ flow.</p>
             <p><b>Retention factor</b> <span class="eq">k = (t<sub>R</sub> − t₀) / t₀</span> is how many times longer a molecule spends stuck to C18 than flowing. k = 4 means 4 parts stuck, 1 part moving.</p>
-            <p><b>Solvent strength</b> <span class="eq">log k = log k<sub>w</sub> − S·φ</span> where φ is the organic fraction. Every 10% more organic cuts k by roughly 2 to 3 times.</p>
+            <p><b>Solvent strength</b> <span class="eq">log k = log k<sub>w</sub> − S·φ</span> where φ is the organic fraction. Every 10% more organic cuts k by a little more than half.</p>
             <p><b>Plate count</b> <span class="eq">N = L / H = 5.54 (t<sub>R</sub> / w<sub>½</sub>)²</span> (valid for isocratic runs; in gradients, peaks are compressed so apparent N is larger than column N).</p>
             <p><b>Resolution</b> <span class="eq">R<sub>s</sub> = 1.18 (t<sub>R2</sub> − t<sub>R1</sub>) / (w<sub>½,1</sub> + w<sub>½,2</sub>)</span>. R<sub>s</sub> ≥ 1.5 means baseline separation. Purnell equation: <span class="eq">R<sub>s</sub> = (√N / 4) · ((α − 1) / α) · (k / (1 + k))</span>.</p>
             <p><b>Backpressure</b> <span class="eq">ΔP ∝ F · η · L / (d<sub>p</sub>² · ID²)</span>. Halving particle size quadruples pressure.</p>

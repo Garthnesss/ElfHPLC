@@ -4,16 +4,18 @@ An interactive web app for learning **why** HPLC works, not just how to run it.
 
 ## Modules
 
-1. **Why separation happens.** A 3D column where molecules stick to and release from the packing, with a live
+1. **Why separation happens.** A steel column cut open in 3D, where molecules stick to and release from the packing, with a live
    detector trace building up as they exit.
-2. **Inside the column.** A 3D porous bead with C18 chains, and an interactive van Deemter plot showing why
+2. **Inside the column.** Three 3D close-ups (the packed bed, one porous bead cut open, and
+   the C18 chains inside a pore), and an interactive van Deemter plot showing why
    small particles give sharp peaks and high pressure.
 3. and 4. **Chromatogram lab.** A reversed-phase HPLC simulator: change % organic, gradient, pH, flow, column,
    particle size, temperature, injection volume and wavelength, and read why the chromatogram changed.
-5. **The instrument.** A clickable 3D HPLC stack with what each module does, why it matters, where you set it
+5. **The instrument.** A detailed 3D HPLC stack with its doors off, which you can pull apart, with what each module does, why it matters, where you set it
    in ChemStation, and what goes wrong.
 
-   A linked **3D flow cell** page (5B) shows how a passing band dims the UV beam.
+   A linked **3D flow cell** page (5B) follows UV light from lamp to grating, slit, flow cell and sensor, and
+   shows how a passing band dims the beam.
 6. **From peak to number.** Build a calibration line, read an unknown off it, and see how standards, pipetting
    and integration limits change the result.
 7. **The why behind bench habits.** Filtering, degassing, solvent matching and equilibration, done and skipped.

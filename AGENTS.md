@@ -29,6 +29,8 @@ procedure and has run samples on Agilent ChemStation. The goal is the reasons be
 | `js/main.js` | Hash router. Add a route here for a new module |
 | `js/chem.js` | The shared HPLC model (compounds, retention, van Deemter, pressure, detector) |
 | `js/plot.js` | `setupCanvas()` for crisp 2D canvas plots, `drawPeakLabels()` and `haloText()` for readable labels |
+| `js/lab3d.js` | The shared 3D studio: `createStage()` (light, camera views, name tags, cleanup), materials, and builders for machined parts, glass, tubing, packed beads and porous silica. Use it for every 3D page |
+| `images/` | Pictures of the 3D models for the home cards. Retake them if a model changes |
 | `js/glossary.js` | Plain-language definitions, shown under each module's intro. Add new terms here |
 | `docs/reviews/` | Reports from blind reviews |
 | `js/modules/home.js` | Module cards. Flip a card from "Coming soon" to a link when its module ships |
@@ -45,6 +47,13 @@ export function mount(el) {
 ```
 
 The router calls the cleanup when the learner navigates away, so stop every loop and listener there.
+
+## 3D models
+
+- Build with `js/lab3d.js`; do not set up a renderer in a module. One look: a bright lab, brushed steel, real shadows.
+- Show how the thing works: cut it open, label it, and make the page's controls change what the model does.
+- Say in the picture when something is not to scale.
+- Give each view a size that must fit (`w`, `h`), so it frames itself on a phone as well.
 
 ## Checking your work
 

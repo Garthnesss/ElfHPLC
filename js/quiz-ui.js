@@ -16,6 +16,13 @@ function saveState(st) {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(st)); } catch {}
 }
 
+export function quizScore(moduleKey) {
+  const qs = QUIZZES[moduleKey];
+  if (!qs) return null;
+  const mine = loadState()[moduleKey] || {};
+  return { total: qs.length, answered: qs.filter((q) => mine[q.id]).length, right: qs.filter((q) => mine[q.id]?.correct).length };
+}
+
 export function mountQuiz(container, moduleKey) {
   const qs = QUIZZES[moduleKey];
   if (!qs || !qs.length) return;
@@ -28,8 +35,7 @@ export function mountQuiz(container, moduleKey) {
   function render() {
     const state = loadState();
     const modState = state[moduleKey] || {};
-    const answeredCount = qs.filter((q) => modState[q.id]).length;
-    const rightCount = qs.filter((q) => modState[q.id]?.correct).length;
+    const { answered: answeredCount, right: rightCount } = quizScore(moduleKey);
 
     wrap.innerHTML = `
       <summary>

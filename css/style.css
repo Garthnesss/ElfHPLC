@@ -203,7 +203,7 @@ a.card:hover {
   box-shadow: 0 14px 30px -10px rgba(15, 23, 42, .14), 0 4px 10px -4px rgba(15, 23, 42, .06);
 }
 .card-art {
-  height: 82px; width: 100%;
+  height: 118px; width: 100%;
   display: flex; align-items: center; justify-content: center;
   background: linear-gradient(135deg, color-mix(in srgb, var(--c, #2563eb) 18%, #0f172a), #0b1120);
   border-bottom: 1px solid var(--line);
@@ -212,6 +212,9 @@ a.card:hover {
 .card.soon .card-art {
   background: linear-gradient(135deg, #f1f5f9, #e2e8f0);
 }
+.card-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.score { font-size: 11.5px; font-weight: 650; color: #475569; }
+.score.full { color: var(--good); }
 .card-art svg { width: 100%; height: 100%; display: block; }
 .card-body { padding: 15px 17px 17px; display: flex; flex-direction: column; flex: 1; }
 .card-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
@@ -616,3 +619,45 @@ details.words dd { display: inline; margin: 0; color: #334155; }
   .lab.lab-sim #stats { order: 3; margin-top: 0; }
   .lab.lab-sim #pressPlot { order: 3; background: var(--panel); border: 1px solid var(--line); }
 }
+
+/* 3D studio (js/lab3d.js): light lab backdrop, name tags with leader lines */
+.stage.studio { height: 520px; background: #c5d0d6; border-color: #c2ccd3; box-shadow: 0 14px 30px -16px rgba(15, 23, 42, .35); }
+.stage.studio-dark { background: #101826; border-color: rgba(148, 163, 184, .3); }
+.stage.studio canvas { touch-action: none; }
+.stage.studio .overlay {
+  z-index: 3; color: #1c2b33; background: rgba(250, 252, 252, .9); border-color: #c9d3d8;
+  backdrop-filter: none; -webkit-backdrop-filter: none; border-radius: 6px; font-weight: 600;
+}
+.stage.studio .stage-bar { z-index: 4; right: 12px; justify-content: space-between; gap: 6px 12px; pointer-events: none; }
+.stage.studio .btn-group { display: flex; pointer-events: auto; }
+.stage.studio .stage-btn {
+  background: #fbfcfc; color: #1c2b33; border: 1px solid #9fafb7; border-radius: 0; margin-left: -1px;
+  backdrop-filter: none; -webkit-backdrop-filter: none; padding: 7px 12px; font-size: 12.5px;
+}
+.stage.studio .stage-btn:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+.stage.studio .stage-btn:last-child { border-radius: 0 6px 6px 0; }
+.stage.studio .stage-btn:only-child { border-radius: 6px; }
+.stage.studio .stage-btn:hover { background: #e6edf0; color: #0f1c23; }
+.stage.studio .stage-btn.on { background: #16252d; border-color: #16252d; color: #fff; }
+.stage.studio .stage-btn:focus-visible, .callout:focus-visible { outline: 3px solid #0ea5e9; outline-offset: 2px; z-index: 1; }
+.leader { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+.leader line { stroke: #2d4049; stroke-width: 1; }
+.leader circle { fill: #16252d; stroke: #fff; stroke-width: 1.4; }
+.studio-dark .leader line { stroke: #b9c6d2; }
+.callouts { position: absolute; inset: 0; pointer-events: none; z-index: 2; overflow: hidden; }
+.callout {
+  position: absolute; left: 0; top: 0; white-space: nowrap; margin: 0;
+  font: 600 12.5px/1.2 inherit; font-family: inherit; font-size: 12.5px; font-weight: 600; line-height: 1.2;
+  color: #1c2b33; background: #fbfcfc; border: 1px solid #9fafb7; border-radius: 4px; padding: 5px 9px;
+}
+button.callout { pointer-events: auto; cursor: pointer; }
+button.callout:hover, .callout.on { background: #16252d; border-color: #16252d; color: #fff; }
+.shape-key { display: inline-flex; gap: 6px; align-items: center; }
+@media (max-width: 900px) {
+  .stage.studio { height: 400px; }
+  .stage.studio .stage-btn { padding: 7px 9px; font-size: 12px; }
+  .callout { font-size: 11px; padding: 3px 6px; }
+}
+.stage.studio.tall { height: 640px; }
+@media (max-width: 900px) { .stage.studio.tall { height: 480px; } }
+.stage.studio-dark .stage-btn.on { background: #0ea5e9; border-color: #0ea5e9; color: #06202c; }

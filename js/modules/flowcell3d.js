@@ -1,9 +1,11 @@
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { COMPOUNDS, absorptivity } from '../chem.js';
 import { setupCanvas } from '../plot.js';
 import { syncAllRanges } from '../ui.js';
-import { applyStudioEnv, makeGlowSprite, makeLabel, fitWidth } from '../scene-env.js';
+import {
+  createStage, steel, brushed, darkSteel, graphite, peek, plastic, glass, ball, cutFace,
+  put, turned, rod, ring, cutaway, rounded, plate, roundRect, hex, knurl, route, texture, shadowFloor, moleculeShape, seeded,
+} from '../lab3d.js';
 
 export function mount(el) {
   let compoundId = 'caff';
@@ -15,7 +17,7 @@ export function mount(el) {
   el.innerHTML = `
     <h1>3D UV Flow Cell &amp; Beer–Lambert</h1>
     <p class="question">How does a UV detector turn molecules in the flow cell into a chromatogram peak?</p>
-    <p class="lead">As an eluting band sweeps through the 10 mm quartz flow cell, molecules absorb UV light at your chosen wavelength. Watch the transmitted beam (right) dim as the band passes, then brighten back up — and see why wavelength matters.</p>
+    <p class="lead">The lamp makes every UV wavelength at once. A grating (a mirror with fine grooves) fans them out like a rainbow, and turning it decides which one passes through the slit and into the flow cell. Watch the beam fade along the cell as a band of molecules passes, then recover.</p>
 
     <div class="grid lab live">
       <div class="panel controls">
@@ -38,12 +40,20 @@ export function mount(el) {
         </div>
 
         <div class="stats" id="fcStats" style="margin-top:14px"></div>
-        <p class="hint" style="margin-top:10px">Drag to rotate the cutaway cell · <a href="#instrument">← Back to 3D Instrument</a></p>
+        <p class="hint" style="margin-top:10px">UV is invisible, so the beam colors are stand-ins that match the bar above. Drag to turn the model. <a href="#instrument">← Back to 3D Instrument</a></p>
       </div>
 
       <div class="live-main">
-        <div class="stage live-first" id="stage" style="height:400px">
-          <div class="overlay" id="fcOv">Deuterium lamp (left) → Quartz flow cell (10 mm) → Photodiode (right)</div>
+        <div class="stage live-first" id="stage">
+          <div class="overlay" id="fcOv"></div>
+          <div class="stage-bar" id="camBar">
+            <div class="btn-group"><button class="stage-btn" id="names">Names</button></div>
+            <div class="btn-group">
+              <button class="stage-btn on" data-cam="whole">Whole light path</button>
+              <button class="stage-btn" data-cam="grating">Grating and slit</button>
+              <button class="stage-btn" data-cam="cell">Inside the cell</button>
+            </div>
+          </div>
         </div>
         <div class="panel live-rest" style="margin-top:14px">
           <h3>Live Absorbance (AU) &amp; Transmittance (%T)</h3>
@@ -62,85 +72,155 @@ export function mount(el) {
   const stage = el.querySelector('#stage');
   const plotCanvas = el.querySelector('#fcPlot');
 
-  // 3D Cutaway Flow Cell Scene
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  stage.appendChild(renderer.domElement);
+  const lab = createStage(stage, {
+    label: 'Light path of a UV detector: lamp, turning grating, slit, cut-open flow cell with molecules, and light sensor.',
+    back: 'dark', reach: 11, sun: [-5, 12, 8], minDistance: 3, maxDistance: 40, maxTilt: 1.5,
+    views: {
+      whole: { target: [-0.6, 0, -1.1], turn: 0.12, tilt: 0.62, w: 15.6, h: 9.4 },
+      grating: { target: [-4.5, 0, -0.7], turn: -0.42, tilt: 0.72, w: 6.6, h: 5.6 },
+      cell: { target: [0, 0.05, 0], turn: 0, tilt: 0.3, w: 6.6, h: 3.9 },
+    },
+  });
+  const { scene } = lab;
+  const M = { steel: steel(), brushed: brushed(), gun: darkSteel(), dark: graphite(), plate: graphite({ color: '#46525e', roughness: 0.55 }), peek: peek(), cut: cutFace(), quartz: glass({ color: '#a8d4e6', body: 0.12, edge: 0.75 }) };
+  const Z90 = [0, 0, Math.PI / 2], X90 = [Math.PI / 2, 0, 0];
+  const BASE = -1.55, L = 4.6; // bench height; cell length on screen (10 mm in life)
+  const LAMP = new THREE.Vector3(-2.3, 0, -3.9), GRATE = new THREE.Vector3(-6.1, 0, 0), SLIT = -3.35;
 
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x090f1e);
-  const disposeEnv = applyStudioEnv(renderer, scene);
+  // Optical bench with its grid of threaded holes.
+  put(scene, rounded(16, 0.35, 8.4, 0.12), graphite({
+    color: '#ffffff', roughness: 0.5,
+    map: texture(512, 512, (g) => { g.fillStyle = '#39444f'; g.fillRect(0, 0, 512, 512); for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { g.fillStyle = '#10161c'; g.beginPath(); g.arc(32 + i * 64, 32 + j * 64, 7, 0, 7); g.fill(); g.strokeStyle = '#66737f'; g.lineWidth = 1.5; g.stroke(); } }, { repeat: true }),
+  }), [-0.6, BASE - 0.18, -1.1]).material.map.repeat.set(2, 1);
+  scene.add(shadowFloor(BASE - 0.36));
+  const post = (x, z, top) => { put(scene, turned(rod(0.5, BASE, BASE + 0.14)), M.gun, [x, 0, z]); put(scene, turned(rod(0.14, BASE + 0.1, top)), M.steel, [x, 0, z]); };
 
-  const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
-  camera.position.set(0, 3.2, 10.5);
-  const controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = true;
-  controls.minDistance = 4; controls.maxDistance = 30;
+  // Colors to stand in for wavelengths, matching the bar beside the slider.
+  const STOPS = [[190, '#6d3fd0'], [222, '#8b4df5'], [262, '#3f72f0'], [294, '#19a8ea'], [320, '#12bd86']].map(([l, c]) => [l, new THREE.Color(c)]);
+  const colorOf = (l, out = new THREE.Color()) => { for (let i = 1; i < STOPS.length; i++) if (l <= STOPS[i][0] || i === STOPS.length - 1) { const [a, ca] = STOPS[i - 1], [b, cb] = STOPS[i]; return out.copy(ca).lerp(cb, Math.min(1, Math.max(0, (l - a) / (b - a)))); } return out; };
 
-  scene.add(new THREE.HemisphereLight(0xbae6fd, 0x0f172a, 0.7));
-  const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(5, 8, 7); scene.add(sun);
+  // Lamp: a glass bulb in a finned, open housing, facing the grating.
+  const lamp = new THREE.Group(); lamp.position.copy(LAMP); lamp.lookAt(GRATE); scene.add(lamp);
+  put(lamp, plate(roundRect(1.9, 2.3, 0.14), 1.9, { holes: [roundRect(1.3, 1.5, 0.1).reverse()], bevel: 0.05 }), M.dark);
+  put(lamp, rounded(1.8, 2.2, 0.16, 0.05), M.dark, [0, 0, -0.95]);
+  for (let i = 0; i < 6; i++) put(lamp, rounded(1.94, 0.07, 1.8, 0.03, 2), M.gun, [0, 1.2 + i * 0.12, 0]);
+  put(lamp, turned([[0, -0.72], [0.26, -0.72], [0.28, -0.5], [0.42, -0.2], [0.42, 0.3], [0.3, 0.56], [0, 0.64]]), glass({ color: '#cbb8ff', body: 0.16, edge: 0.7 }), [0, 0, 0.15], { cast: false });
+  put(lamp, rounded(0.34, 0.5, 0.12, 0.03), M.gun, [0, 0, 0.05]);
+  put(lamp, new THREE.SphereGeometry(0.13, 20, 14), new THREE.MeshBasicMaterial({ color: '#ffffff' }), [0, 0, 0.18], { cast: false });
+  const halo = texture(128, 128, (g) => { const k = g.createRadialGradient(64, 64, 2, 64, 64, 63); k.addColorStop(0, '#fff'); k.addColorStop(0.18, 'rgba(255,255,255,.55)'); k.addColorStop(0.5, 'rgba(255,255,255,.12)'); k.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = k; g.fillRect(0, 0, 128, 128); });
+  const glowAt = (parent, at, size, color, opacity) => {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: halo, color, opacity, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    s.position.set(...at); s.scale.setScalar(size); parent.add(s); return s;
+  };
+  glowAt(lamp, [0, 0, 0.4], 3.2, '#b79cff', 0.9);
 
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.25 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.35, roughness: 0.4 });
+  // Light: soft-edged, brightest in the middle, added on top of the scene.
+  const lightMat = (o = {}) => new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false, ...o });
+  function ray(a, b, r0, r1, mat) {
+    const m = put(scene, new THREE.CylinderGeometry(r1, r0, a.distanceTo(b), 24, 1, true), mat, null, { cast: false, receive: false });
+    m.position.copy(a).add(b).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+    m.renderOrder = 8; return m;
+  }
+  const out = GRATE.clone().sub(LAMP).normalize();
+  const lens = LAMP.clone().addScaledVector(out, 1.9);
+  ray(LAMP.clone().addScaledVector(out, 0.5), lens, 0.1, 0.34, lightMat({ color: '#c9b6ff', opacity: 0.16 }));
+  ray(lens, GRATE, 0.34, 0.24, lightMat({ color: '#c9b6ff', opacity: 0.2 }));
+  const lensHold = new THREE.Group(); lensHold.position.copy(lens); lensHold.lookAt(GRATE); scene.add(lensHold);
+  put(lensHold, new THREE.SphereGeometry(0.56, 40, 24).scale(1, 1, 0.26), M.quartz, null, { cast: false });
+  put(lensHold, turned(ring(0.54, 0.7, -0.11, 0.11, 0.03), { closed: true }), M.dark, null, { turn: X90 });
+  post(lens.x, lens.z, -0.66);
 
-  // Lamp housing (left)
-  const lampBox = new THREE.Mesh(new THREE.BoxGeometry(1.6, 2.0, 1.8), darkMat);
-  lampBox.position.set(-4.6, 0, 0); scene.add(lampBox);
-  const lampOrb = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 12), new THREE.MeshBasicMaterial({ color: 0xc084fc }));
-  lampOrb.position.set(-3.7, 0, 0); scene.add(lampOrb);
-  const lampGlow = makeGlowSprite(0xa855f7, 2.2, 0.75);
-  lampGlow.position.set(-3.6, 0, 0); scene.add(lampGlow);
+  // Grating on a turntable.
+  const table = new THREE.Group(); table.position.copy(GRATE); scene.add(table);
+  put(table, turned(rod(0.95, BASE + 0.1, BASE + 0.4, 0.05)), M.brushed);
+  put(table, rounded(0.5, 0.5, 1.2, 0.06), M.dark, [-0.24, BASE + 0.62, 0]);
+  put(table, rounded(0.14, 1.5, 1.5, 0.03), M.dark, [-0.1, 0, 0]);
+  const grooves = texture(256, 8, (g) => { for (let i = 0; i < 64; i++) { g.fillStyle = `hsl(${(i * 13) % 360} 45% ${i % 2 ? 78 : 52}%)`; g.fillRect(i * 4, 0, 4, 8); } });
+  put(table, new THREE.PlaneGeometry(1.34, 1.34), new THREE.MeshPhysicalMaterial({ map: grooves, metalness: 1, roughness: 0.22, iridescence: 1, iridescenceIOR: 1.8 }), [-0.025, 0, 0], { turn: [0, Math.PI / 2, 0] });
+  put(scene, turned(rod(1.15, BASE, BASE + 0.1, 0.02)), M.gun, [GRATE.x, 0, 0]);
 
-  // Photodiode housing (right)
-  const pdBox = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.8, 1.8), darkMat);
-  pdBox.position.set(4.6, 0, 0); scene.add(pdBox);
-  const pdSensorMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-  const pdSensor = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.15, 20), pdSensorMat);
-  pdSensor.rotation.z = Math.PI / 2; pdSensor.position.set(3.85, 0, 0); scene.add(pdSensor);
-  const pdGlow = makeGlowSprite(0x38bdf8, 2.0, 0.65);
-  pdGlow.position.set(3.7, 0, 0); scene.add(pdGlow);
+  // The fan of wavelengths. Where each lands on the slit plate depends on the wavelength in the middle.
+  const FAN = 60, SPREAD = 0.028; // units along the plate per nm
+  const fanGeo = new THREE.BufferGeometry();
+  const fanPos = new Float32Array((FAN + 1) * 6), fanCol = new Float32Array((FAN + 1) * 6), fanIdx = [];
+  for (let i = 0; i < FAN; i++) fanIdx.push(i * 2, i * 2 + 1, i * 2 + 3, i * 2, i * 2 + 3, i * 2 + 2);
+  fanGeo.setAttribute('position', new THREE.BufferAttribute(fanPos, 3)); fanGeo.setAttribute('color', new THREE.BufferAttribute(fanCol, 3)); fanGeo.setIndex(fanIdx);
+  const fan = new THREE.Mesh(fanGeo, lightMat({ vertexColors: true, opacity: 0.6 })); fan.frustumCulled = false; fan.renderOrder = 8; scene.add(fan);
+  const strip = put(scene, new THREE.PlaneGeometry(130 * SPREAD, 0.42), lightMat({ opacity: 0.85, map: texture(256, 32, (g, w, h) => {
+    const k = g.createLinearGradient(0, 0, w, 0); for (const [l, c] of STOPS) k.addColorStop((l - 190) / 130, '#' + c.getHexString()); g.fillStyle = k; g.fillRect(0, 0, w, h);
+    const v = g.createLinearGradient(0, 0, 0, h); v.addColorStop(0, '#000'); v.addColorStop(0.5, 'rgba(0,0,0,0)'); v.addColorStop(1, '#000'); g.fillStyle = v; g.fillRect(0, 0, w, h);
+  }) }), [SLIT - 0.085, 0, 0], { turn: [0, -Math.PI / 2, 0], cast: false, receive: false });
+  put(scene, plate(roundRect(7.4, 1.7, 0.12), 0.14, { holes: [roundRect(0.13, 0.8, 0.03).reverse()], bevel: 0.03 }), M.dark, [SLIT, 0, 0], { turn: [0, Math.PI / 2, 0] });
+  for (const z of [-2.6, 2.6]) post(SLIT, z, -0.8);
 
-  scene.add(makeLabel('UV lamp', -4.6, 1.5, 0, 0.42), makeLabel('Flow cell', 0, 1.5, 0, 0.42), makeLabel('Photodiode', 4.6, 1.5, 0, 0.42));
+  // Flow cell: steel body sawn open, quartz windows, liquid channel, tubing in at the bottom and out at the top.
+  const cell = new THREE.Group(); cell.rotation.z = -Math.PI / 2; scene.add(cell);
+  cell.add(cutaway(ring(0.62, 1.2, -L / 2, L / 2, 0.04), 1.12, 3.0, M.brushed, M.cut)); // open toward you and upward
+  for (const s of [-1, 1]) {
+    put(cell, turned(rod(0.66, s * (L / 2 + 0.13) - 0.1, s * (L / 2 + 0.13) + 0.1, 0.02)), M.quartz, null, { cast: false }).renderOrder = 9;
+    put(cell, turned(ring(0.6, 1.32, s * (L / 2 + 0.16) - 0.16, s * (L / 2 + 0.16) + 0.16, 0.05), { closed: true }), M.gun);
+    for (let i = 0; i < 6; i++) put(cell, hex(0.1, 0.12), M.steel, [Math.sin(i * 1.047 + 0.5) * 0.98, s * (L / 2 + 0.36), Math.cos(i * 1.047 + 0.5) * 0.98]);
+  }
+  put(cell, new THREE.CylinderGeometry(0.6, 0.6, L - 0.02, 48, 1, true), glass({ color: '#7cc3e8', body: 0.1, edge: 0.4 }), null, { cast: false }).renderOrder = 7;
+  const TX = L / 2 - 0.45;
+  const pipe = (pts) => put(scene, new THREE.TubeGeometry(route(pts, 0.6), 80, 0.12, 14), M.steel);
+  pipe([[-TX, -0.7, -0.35], [-TX, -1.25, -0.35], [-TX, -1.25, 3.6]]);
+  pipe([[TX, 0.7, -0.35], [TX, 1.9, -0.35], [TX + 0.4, 1.9, -5]]);
+  put(scene, knurl(0.26, 0.36, 18), M.peek, [TX, 1.36, -0.35]);
+  put(scene, turned(rod(0.17, 0.9, 1.2)), M.peek, [TX, 0, -0.35]);
+  for (const x of [-1.1, 1.1]) put(scene, rounded(0.5, 0.5, 1.1, 0.06), M.dark, [x, BASE + 0.2, 0]);
 
-  // Cutaway quartz flow cell body (Z-flow channel)
-  const CELL_LEN = 4.6;
-  const cellShell = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.85, 0.85, CELL_LEN, 32, 1, true, 0, Math.PI * 1.45),
-    new THREE.MeshPhysicalMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.26, side: THREE.DoubleSide, roughness: 0.08, clearcoat: 1 }),
-  );
-  cellShell.rotation.z = Math.PI / 2;
-  cellShell.rotation.x = 0.6;
-  scene.add(cellShell);
+  // The beam in the cell loses light all the way along, exactly as the absorbance says.
+  const beamColor = new THREE.Color();
+  const BRIGHT = 0.36; // each beam is seen through two skins, twice
+  const cellBeam = lightMat({ opacity: BRIGHT });
+  cellBeam.onBeforeCompile = (s) => {
+    s.uniforms.uA = cellBeam.userData.uA;
+    s.vertexShader = s.vertexShader.replace('void main() {', 'varying float along;\nvoid main() {\nalong = uv.y;');
+    s.fragmentShader = s.fragmentShader.replace('void main() {', 'uniform float uA; varying float along;\nvoid main() {').replace('#include <opaque_fragment>', 'diffuseColor.a *= pow(10., -uA * along);\n#include <opaque_fragment>');
+  };
+  cellBeam.userData.uA = { value: 0 };
+  const V = (x, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+  const inMat = lightMat({ opacity: BRIGHT }), outMat = lightMat({ opacity: BRIGHT });
+  const chosen = ray(V(GRATE.x), V(SLIT), 0.2, 0.09, inMat.clone());
+  ray(V(SLIT), V(-L / 2 - 0.05), 0.09, 0.17, inMat);
+  for (const r of [0.09, 0.17]) { ray(V(-L / 2), V(L / 2), r, r, cellBeam); ray(V(L / 2 + 0.05), V(4.62), r, r, outMat); }
 
-  // Inlet & outlet Z-tubes
-  const inletTube = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 2.0, 14), steelMat);
-  inletTube.position.set(-CELL_LEN / 2 + 0.3, -1.35, 0); scene.add(inletTube);
-  const outletTube = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 2.0, 14), steelMat);
-  outletTube.position.set(CELL_LEN / 2 - 0.3, 1.35, 0); scene.add(outletTube);
+  // Light sensor.
+  put(scene, plate(roundRect(2, 2, 0.14), 0.9, { holes: [roundRect(0.9, 0.9, 0.44).reverse()], bevel: 0.05 }), M.dark, [5.2, 0, 0], { turn: [0, Math.PI / 2, 0] });
+  put(scene, rounded(0.7, 1.9, 1.9, 0.1), M.dark, [5.9, 0, 0]);
+  put(scene, new THREE.CylinderGeometry(0.44, 0.44, 0.06, 40), new THREE.MeshStandardMaterial({ color: '#23303c', metalness: 0.6, roughness: 0.25 }), [4.95, 0, 0], { turn: Z90 });
+  post(5.6, 0, -0.95);
+  const spot = glowAt(scene, [4.7, 0, 0], 1.7, '#ffffff', 0.9);
+  put(scene, new THREE.TubeGeometry(route([[6.2, -0.5, 0], [6.9, -0.5, 0], [6.9, BASE + 0.06, -0.4], [6.9, BASE + 0.06, -4.6]], 0.4), 70, 0.07, 10), plastic('#1c2228'));
 
-  // Incident beam I0 (left -> cell) and Transmitted beam I (cell -> photodiode)
-  const incBeam = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.14, 0.14, 3.8, 16),
-    new THREE.MeshBasicMaterial({ color: 0xc084fc, transparent: true, opacity: 0.7 }),
-  );
-  incBeam.rotation.z = Math.PI / 2; incBeam.position.set(-1.8, 0, 0); scene.add(incBeam);
+  // Molecules of the chosen compound.
+  const NM = 170, rnd = seeded(17);
+  const molMat = ball('#2a9d8f');
+  let molMesh = null;
+  function setShape(id) {
+    if (molMesh) { scene.remove(molMesh); molMesh.geometry.dispose(); molMesh.dispose(); }
+    molMesh = new THREE.InstancedMesh(moleculeShape(id, 0.085, 12), molMat, NM);
+    molMesh.frustumCulled = false; molMesh.castShadow = true; scene.add(molMesh);
+  }
+  setShape(compoundId);
+  const mols = Array.from({ length: NM }, () => { const a = rnd() * 6.28, r = Math.sqrt(rnd()) * 0.5; return { x: (rnd() - 0.5) * L, y: Math.cos(a) * r, z: Math.sin(a) * r, s: rnd() * 6 }; });
 
-  const transMat = new THREE.MeshBasicMaterial({ color: 0xc084fc, transparent: true, opacity: 0.7 });
-  const transBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 3.8, 16), transMat);
-  transBeam.rotation.z = Math.PI / 2; transBeam.position.set(1.9, 0, 0); scene.add(transBeam);
-
-  // Analyte molecules flowing through the cell
-  const NM = 90;
-  const molMat = new THREE.MeshStandardMaterial({ color: 0x2a9d8f, emissive: 0x2a9d8f, emissiveIntensity: 0.4 });
-  const molMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.095, 10, 8), molMat, NM);
-  molMesh.frustumCulled = false;
-  scene.add(molMesh);
-  const mols = Array.from({ length: NM }, (_, i) => ({
-    x: -CELL_LEN / 2 + (i / NM) * CELL_LEN,
-    y: (Math.random() - 0.5) * 1.1,
-    z: (Math.random() - 0.5) * 1.1,
-  }));
+  function aimGrating() {
+    colorOf(lambda, beamColor);
+    for (const m of [inMat, outMat, cellBeam, chosen.material]) m.color.copy(beamColor);
+    spot.material.color.copy(beamColor).lerp(new THREE.Color('#ffffff'), 0.25);
+    table.rotation.y = 0.42 + (255 - lambda) * 0.0035; // turned halfway between the lamp and the slit, more or less
+    const c = new THREE.Color();
+    for (let i = 0; i <= FAN; i++) {
+      const l = 190 + (i / FAN) * 130;
+      colorOf(l, c);
+      fanPos.set([GRATE.x + 0.05, 0, 0, SLIT - 0.08, 0, (l - lambda) * SPREAD], i * 6);
+      fanCol.set([c.r * 0.5, c.g * 0.5, c.b * 0.5, c.r, c.g, c.b], i * 6);
+    }
+    fanGeo.attributes.position.needsUpdate = fanGeo.attributes.color.needsUpdate = true;
+    strip.position.z = (255 - lambda) * SPREAD;
+  }
 
   const CYCLE = 8.0; // seconds per peak sweep
   function getCompound() { return COMPOUNDS.find((c) => c.id === compoundId); }
@@ -163,7 +243,7 @@ export function mount(el) {
     syncAllRanges(el);
 
     molMat.color.set(c.color);
-    molMat.emissive.set(c.color);
+    aimGrating();
 
     el.querySelector('#fcStats').innerHTML = `
       <div class="stat"><div class="k">ε at ${lambda} nm vs main band</div><div class="v">${(e / c.eps * 100).toFixed(0)}%</div></div>
@@ -228,53 +308,64 @@ export function mount(el) {
     ctx.beginPath(); ctx.arc(X(simTime), YA(curA), 5, 0, Math.PI * 2); ctx.fill();
   }
 
-  let raf = 0, last = performance.now();
   const dummy = new THREE.Object3D();
-  function loop(now) {
-    raf = requestAnimationFrame(loop);
-    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  lab.onFrame((dt) => {
     if (!paused) simTime = (simTime + dt) % CYCLE;
-
     const A = absorbanceAt(simTime);
-    const T = Math.pow(10, -A); // 0..1 transmittance
+    const T = Math.pow(10, -A); // share of the light that gets through
+    cellBeam.userData.uA.value = A;
+    outMat.opacity = BRIGHT * T;
+    spot.material.opacity = 0.05 + 0.85 * T;
 
-    // Dim transmitted beam & photodiode glow dynamically!
-    transMat.opacity = 0.08 + 0.72 * T;
-    pdGlow.material.opacity = 0.08 + 0.65 * T;
-    pdSensorMat.color.setHex(0x38bdf8).multiplyScalar(0.25 + 0.75 * T);
-
-    // Move molecules across cell; scale visibility with instantaneous concentration in cell
+    // How many molecules are in view follows the concentration in the cell right now.
     const z = (simTime - CYCLE * 0.45) / 0.85;
-    const bandDensity = Math.exp(-0.5 * z * z);
-    const activeCount = Math.max(4, Math.round(NM * Math.min(1, 0.12 + bandDensity * conc * 0.5)));
-
-    for (let i = 0; i < NM; i++) {
-      const m = mols[i];
-      if (!paused) m.x += dt * 1.4;
-      if (m.x > CELL_LEN / 2) m.x -= CELL_LEN;
-      dummy.position.set(m.x, m.y, m.z);
-      dummy.scale.setScalar(i < activeCount ? 1 : 0.0001);
-      dummy.updateMatrix();
-      molMesh.setMatrixAt(i, dummy.matrix);
-    }
+    const active = Math.round(NM * Math.min(1, Math.exp(-0.5 * z * z) * conc / 2.5));
+    mols.forEach((m, i) => {
+      if (!paused) { m.x += dt * 1.5 * (1.25 - (m.y * m.y + m.z * m.z) * 1.6); m.s += dt * 1.4; }
+      if (m.x > L / 2 - 0.1) m.x -= L - 0.2;
+      dummy.position.set(m.x, m.y, m.z); dummy.rotation.set(m.s, m.s * 0.7, 0);
+      dummy.scale.setScalar(i < active ? 1 : 0);
+      dummy.updateMatrix(); molMesh.setMatrixAt(i, dummy.matrix);
+    });
     molMesh.instanceMatrix.needsUpdate = true;
-
-    el.querySelector('#fcOv').textContent = `A = ${A.toFixed(2)} AU · Transmitted light = ${(T * 100).toFixed(0)}%`;
+    el.querySelector('#fcOv').textContent = `A = ${A.toFixed(2)} AU · ${(T * 100).toFixed(0)}% of the light gets through`;
     drawPlot();
-    controls.update();
-    renderer.render(scene, camera);
-  }
+  });
 
-  function resize() {
-    const w = stage.clientWidth, h = stage.clientHeight;
-    renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
-    drawPlot();
-  }
+  const NAMES = {
+    whole: [
+      { text: 'UV lamp', at: LAMP.clone().add(V(0, 0.9, 0)), side: 'right' },
+      { text: 'Grating: turns to pick a wavelength', at: GRATE.clone().add(V(0, 0.6, 0.1)), side: 'left' },
+      { text: 'Slit: lets one wavelength through', at: V(SLIT, 0.1, 1.9), side: 'left' },
+      { text: 'Flow cell, cut open', at: V(0.4, 0.5, 0.6), side: 'right' },
+      { text: 'From the column', at: V(-TX, -1.25, 3), side: 'left' },
+      { text: 'To waste', at: V(TX + 0.1, 1.9, -1.4), side: 'right' },
+      { text: 'Light sensor', at: V(5.2, 0.6, 0.9), side: 'right' },
+    ],
+    grating: [
+      { text: 'All wavelengths, mixed', at: GRATE.clone().lerp(lens, 0.5), side: 'right' },
+      { text: 'Fanned out by the grooves', at: V(-4.2, 0, 0.8), side: 'left' },
+      { text: 'Slit: only one color fits through', at: V(SLIT - 0.08, 0.3, 0), side: 'right' },
+    ],
+    cell: [
+      { text: 'Quartz window', at: V(-L / 2 - 0.1, 0.35, 0.45), side: 'left' },
+      { text: 'Full beam in', at: V(-L / 2 - 0.65, 0, 0), side: 'left' },
+      { text: 'What is left', at: V(L / 2 + 0.75, 0, 0), side: 'right' },
+      { text: '10 mm light path', at: V(1, -0.62, 0.62), side: 'right' },
+    ],
+  };
+  el.querySelector('#camBar').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.id === 'names') { lab.labels.show(!lab.labels.shown); b.classList.toggle('on', lab.labels.shown); return; }
+    for (const x of el.querySelectorAll('#camBar [data-cam]')) x.classList.toggle('on', x === b);
+    lab.setView(b.dataset.cam); lab.labels.set(NAMES[b.dataset.cam]);
+  });
 
   el.querySelector('#fcComp').addEventListener('change', (e) => {
     compoundId = e.target.value;
     const c = getCompound();
     lambda = c.lambdaMax;
+    setShape(c.id);
     el.querySelector('#fcLambda').value = lambda;
     updateText();
   });
@@ -282,9 +373,9 @@ export function mount(el) {
   el.querySelector('#fcConc').addEventListener('input', (e) => { conc = Number(e.target.value); updateText(); });
   el.querySelector('#fcRestart').addEventListener('click', () => { simTime = 0; });
   el.querySelector('#fcPause').addEventListener('click', (e) => { paused = !paused; e.target.textContent = paused ? 'Play' : 'Pause'; });
-  window.addEventListener('resize', resize);
+  window.addEventListener('resize', drawPlot);
 
-  resize(); fitWidth(camera, camera.position, controls.target, 6.2); updateText();
-  raf = requestAnimationFrame(loop);
-  return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', resize); disposeEnv(); controls.dispose(); renderer.dispose(); };
+  updateText(); lab.start(); lab.labels.set(NAMES.whole);
+  el.querySelector('#names').classList.toggle('on', lab.labels.shown);
+  return () => { window.removeEventListener('resize', drawPlot); lab.dispose(); };
 }

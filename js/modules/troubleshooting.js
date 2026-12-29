@@ -107,7 +107,7 @@ const CARDS = [
     category: 'Peak shape',
     title: 'Only the earliest peak is fronted and misshapen',
     prompt: 'In this isocratic run (35% ACN, 50 µL injected), acetaminophen comes out badly fronted with a leading shoulder, while the later peaks look clean and symmetrical.',
-    base: { ...BASE_METHOD, mode: 'isocratic', pctB: 35, runTime: 18, injVol: 50 },
+    base: { ...BASE_METHOD, mode: 'isocratic', pctB: 35, runTime: 20, injVol: 50 },
     makeFault: (base) => ({ ...base, fault: { fronting: 1.5, earlyOnly: true, split: { offset: -0.13, ratio: 0.42, earlyOnly: true } } }),
     choices: [
       {
@@ -203,7 +203,7 @@ const CARDS = [
     category: 'Pressure',
     title: 'Pressure dropped by 45% and every peak is late',
     prompt: 'The pump is still set to 1.0 mL/min, but backpressure fell from ~76 bar to ~42 bar and every single peak eluted much later than normal.',
-    base: BASE_METHOD,
+    base: { ...BASE_METHOD, runTime: 20 },
     makeFault: (base) => ({ ...base, flow: 0.55 }),
     choices: [
       {
@@ -234,8 +234,8 @@ const CARDS = [
     id: 'tailing-silanols',
     category: 'Peak shape',
     title: 'Only the basic drug drags a long tail',
-    prompt: 'This sample also contains amitriptyline, a basic drug, and the buffer is at pH 5. Pressure and retention are normal and the other peaks are sharp, but amitriptyline has a steep front and a long trailing tail.',
-    base: { ...BASE_METHOD, pH: 5, compounds: [...COMPOUNDS, BASE_COMPOUND] },
+    prompt: 'This sample also contains amitriptyline, a basic drug, and the buffer is at pH 4.5. Pressure and retention are normal and the other peaks are sharp, but amitriptyline has a steep front and a long trailing tail.',
+    base: { ...BASE_METHOD, pH: 4.5, compounds: [...COMPOUNDS, BASE_COMPOUND] },
     makeFault: (base) => ({ ...base, fault: { tailing: 3.2, tailingFilter: 'base' } }),
     choices: [
       {
@@ -273,8 +273,8 @@ const CARDS = [
       fault: {
         spikes: [
           { t: 2.8, height: 190, width: 0.025 },
-          { t: 8.4, height: 155, width: 0.02 },
-          { t: 13.1, height: 220, width: 0.03 },
+          { t: 6.8, height: 155, width: 0.02 },
+          { t: 11.4, height: 220, width: 0.03 },
         ],
       },
     }),
@@ -349,12 +349,12 @@ const CARDS = [
     id: 'late-eluter-ghost',
     category: 'Ghost peaks',
     title: 'An unusually wide mystery peak in the middle of the run',
-    prompt: 'All five expected peaks are present and sharp, plus an extra mystery peak at ~5.5 min that is noticeably much wider than the neighboring peaks around it.',
+    prompt: 'All five expected peaks are present and sharp, plus an extra mystery peak at ~6.8 min that is noticeably much wider than the neighboring peaks around it.',
     base: BASE_METHOD,
     makeFault: (base) => ({
       ...base,
       fault: {
-        ghostPeaks: [{ tR: 5.5, sigma: 0.42, height: 55 }],
+        ghostPeaks: [{ tR: 6.8, sigma: 0.42, height: 55 }],
       },
     }),
     choices: [
@@ -387,7 +387,7 @@ const CARDS = [
     category: 'Baseline',
     title: 'Baseline climbs smoothly right along with the gradient',
     prompt: 'You switched to methanol (B) and set the detector to 202 nm to catch weak absorbers. Now the baseline climbs by hundreds of mAU in lockstep with the dashed % organic curve.',
-    base: { ...BASE_METHOD, solvent: 'MeOH', lambda: 254 },
+    base: { ...BASE_METHOD, solvent: 'MeOH', lambda: 254, runTime: 20 },
     makeFault: (base) => ({ ...base, solvent: 'MeOH', lambda: 202 }),
     choices: [
       {
@@ -497,6 +497,11 @@ function saveProgress(prog) {
   } catch {
     // Ignore storage errors (e.g. private browsing restrictions).
   }
+}
+
+export function cardScore() {
+  const got = CARDS.map((c) => loadProgress().answered[c.id]).filter(Boolean);
+  return { total: CARDS.length, answered: got.length, right: got.filter((a) => a.correct).length };
 }
 
 export function mount(el) {

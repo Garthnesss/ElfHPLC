@@ -1,38 +1,14 @@
 import { DEFAULTS, simulate, signalAt } from '../chem.js';
 import { setupCanvas, drawPeakLabels } from '../plot.js';
 import { syncRangeFill } from '../ui.js';
+import { quizScore } from '../quiz-ui.js';
+import { cardScore } from './troubleshooting.js';
 
 const ART = {
-  sep: `<svg viewBox="0 0 280 82" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <defs><linearGradient id="aSep" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#38bdf8" stop-opacity=".18"/><stop offset="100%" stop-color="#38bdf8" stop-opacity=".04"/></linearGradient></defs>
-    <line x1="16" y1="41" x2="48" y2="41" stroke="#64748b" stroke-width="3"/>
-    <line x1="232" y1="41" x2="264" y2="41" stroke="#64748b" stroke-width="3"/>
-    <rect x="44" y="21" width="192" height="40" rx="10" fill="url(#aSep)" stroke="#38bdf8" stroke-opacity=".55" stroke-width="1.5"/>
-    <rect x="40" y="18" width="10" height="46" rx="3" fill="#94a3b8"/><rect x="230" y="18" width="10" height="46" rx="3" fill="#94a3b8"/>
-    <circle cx="88" cy="34" r="4" fill="#f3a712"/><circle cx="96" cy="48" r="3.5" fill="#f3a712"/><circle cx="82" cy="45" r="3" fill="#f3a712"/>
-    <circle cx="145" cy="36" r="4" fill="#2a9d8f"/><circle cx="154" cy="47" r="3.5" fill="#2a9d8f"/><circle cx="139" cy="49" r="3" fill="#2a9d8f"/>
-    <circle cx="198" cy="35" r="4" fill="#e4572e"/><circle cx="207" cy="46" r="3.5" fill="#e4572e"/><circle cx="192" cy="48" r="3" fill="#e4572e"/>
-  </svg>`,
-  col: `<svg viewBox="0 0 280 82" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <circle cx="86" cy="41" r="24" fill="#1e293b" stroke="#2dd4bf" stroke-width="2" stroke-dasharray="3 3"/>
-    <circle cx="86" cy="41" r="18" fill="#0f172a" stroke="#5eead4" stroke-opacity=".4"/>
-    <circle cx="80" cy="36" r="3" fill="#f59e0b"/><circle cx="92" cy="46" r="2.6" fill="#f59e0b"/>
-    <circle cx="52" cy="33" r="2.5" fill="#38bdf8"/><circle cx="120" cy="48" r="2.5" fill="#38bdf8"/>
-    <path d="M148 64 Q168 18 192 48 T260 22" stroke="#2dd4bf" stroke-width="2.4" fill="none" stroke-linecap="round"/>
-    <circle cx="188" cy="45" r="4.5" fill="#2dd4bf" stroke="#fff" stroke-width="1.5"/>
-  </svg>`,
   sim: `<svg viewBox="0 0 280 82" fill="none" xmlns="http://www.w3.org/2000/svg">
     <path d="M18 66 L54 66 C62 66 66 36 72 36 C78 36 82 66 90 66 L104 66 C112 66 117 20 124 20 C131 20 136 66 144 66 L160 66 C168 66 174 30 181 30 C188 30 194 66 202 66 L216 66 C224 66 230 14 238 14 C246 14 252 66 262 66" stroke="#38bdf8" stroke-width="2.4" fill="none" stroke-linecap="round"/>
     <path d="M18 66 L262 18" stroke="#94a3b8" stroke-opacity=".45" stroke-width="1.3" stroke-dasharray="4 4"/>
     <circle cx="72" cy="36" r="3" fill="#e4572e"/><circle cx="124" cy="20" r="3" fill="#2a9d8f"/><circle cx="181" cy="30" r="3" fill="#f3a712"/><circle cx="238" cy="14" r="3" fill="#a855f7"/>
-  </svg>`,
-  inst: `<svg viewBox="0 0 280 82" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect x="88" y="10" width="104" height="14" rx="3" fill="#1e293b" stroke="#a78bfa" stroke-width="1.4"/>
-    <rect x="88" y="28" width="104" height="14" rx="3" fill="#1e293b" stroke="#fb7185" stroke-width="1.4"/>
-    <rect x="88" y="46" width="104" height="14" rx="3" fill="#1e293b" stroke="#fbbf24" stroke-width="1.4"/>
-    <rect x="88" y="64" width="104" height="12" rx="3" fill="#1e293b" stroke="#34d399" stroke-width="1.4"/>
-    <path d="M74 70 L74 17 L88 17" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="3 3"/>
-    <circle cx="100" cy="17" r="2.2" fill="#a78bfa"/><circle cx="100" cy="35" r="2.2" fill="#fb7185"/><circle cx="100" cy="53" r="2.2" fill="#fbbf24"/><circle cx="100" cy="70" r="2.2" fill="#34d399"/>
   </svg>`,
   ts: `<svg viewBox="0 0 280 82" fill="none" xmlns="http://www.w3.org/2000/svg">
     <path d="M18 64 L64 64 C70 64 74 28 80 28 C86 28 94 64 114 64 L132 64 L136 14 L140 64 L172 64 C178 64 182 32 188 32 C192 32 194 46 198 34 C202 22 208 64 218 64 L262 64" stroke="#fb923c" stroke-width="2.2" fill="none" stroke-linecap="round"/>
@@ -60,27 +36,27 @@ const ART = {
     <line x1="170" y1="41" x2="184" y2="41" stroke="#818cf8" stroke-width="2"/>
     <circle cx="66" cy="41" r="6" fill="#6366f1"/><circle cx="140" cy="41" r="6" fill="#818cf8"/><circle cx="214" cy="41" r="6" fill="#a5b4fc"/>
   </svg>`,
-  flow: `<svg viewBox="0 0 280 82" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <rect x="30" y="24" width="32" height="34" rx="4" fill="#1e293b" stroke="#a855f7"/>
-    <rect x="92" y="20" width="96" height="42" rx="10" fill="#0f172a" stroke="#38bdf8" stroke-opacity=".6"/>
-    <rect x="218" y="24" width="32" height="34" rx="4" fill="#1e293b" stroke="#38bdf8"/>
-    <line x1="62" y1="41" x2="92" y2="41" stroke="#c084fc" stroke-width="5"/>
-    <line x1="188" y1="41" x2="218" y2="41" stroke="#c084fc" stroke-opacity=".35" stroke-width="5"/>
-    <circle cx="125" cy="36" r="4" fill="#2a9d8f"/><circle cx="145" cy="44" r="4" fill="#2a9d8f"/><circle cx="160" cy="35" r="4" fill="#2a9d8f"/>
-  </svg>`,
 };
 
 const MODULES = [
-  { n: 1, art: 'sep', accent: '#0ea5e9', href: '#separation', title: 'Why separation happens', q: 'Why do two compounds in the same vial come out at different times?', tag: '3D column + quiz' },
-  { n: 2, art: 'col', accent: '#0d9488', href: '#column', title: 'Inside the column', q: 'Why do smaller particles give sharper peaks but higher pressure?', tag: '3D bead + quiz' },
+  { n: 1, img: 'separation', accent: '#0ea5e9', href: '#separation', title: 'Why separation happens', q: 'Why do two compounds in the same vial come out at different times?', tag: '3D column + quiz' },
+  { n: 2, img: 'column', accent: '#0d9488', href: '#column', title: 'Inside the column', q: 'Why do smaller particles give sharper peaks but higher pressure?', tag: '3D bead + quiz' },
   { n: '3–4', art: 'sim', accent: '#2563eb', href: '#simulator', title: 'Chromatogram lab', q: 'Why does more organic make everything elute sooner? What do k, N and resolution measure?', tag: 'Simulator + challenges' },
-  { n: 5, art: 'inst', accent: '#7c3aed', href: '#instrument', title: 'The instrument, part by part', q: 'Why degas? Why a column oven? Why a specific wavelength?', tag: '3D stack + quiz' },
-  { n: '5B', art: 'flow', accent: '#a855f7', href: '#flowcell', title: '3D UV Flow Cell', q: 'How do molecules dim the UV beam to create an absorbance peak?', tag: '3D Beer–Lambert lab' },
+  { n: 5, img: 'instrument', accent: '#7c3aed', href: '#instrument', title: 'The instrument, part by part', q: 'Why degas? Why a column oven? Why a specific wavelength?', tag: '3D stack + quiz' },
+  { n: '5B', img: 'flowcell', accent: '#a855f7', href: '#flowcell', title: '3D UV Flow Cell', q: 'How do molecules dim the UV beam to create an absorbance peak?', tag: '3D Beer–Lambert lab' },
   { n: 6, art: 'cal', accent: '#10b981', href: '#calibration', title: 'From peak to number', q: 'Why does peak area track concentration, and why run standards?', tag: 'Calibration + integration' },
   { n: 7, art: 'bench', accent: '#059669', href: '#bench', title: 'The why behind bench habits', q: 'Why filter, why degas, why match the sample solvent, why equilibrate?', tag: 'Side-by-side lab' },
   { n: 8, art: 'ts', accent: '#ea580c', href: '#troubleshooting', title: 'Troubleshooting', q: 'What causes high pressure, tailing, ghost peaks and drifting retention?', tag: '14 diagnostic cards' },
   { n: 9, art: 'chem', accent: '#6366f1', href: '#chemstation', title: 'Connecting it to ChemStation', q: 'What does each method and integration setting change physically?', tag: 'Method map + integrator' },
 ];
+
+// How far the learner has got, once they have answered something.
+function scoreTag(page) {
+  const s = page === 'troubleshooting' ? cardScore() : quizScore(page);
+  if (!s || !s.answered) return '';
+  const done = s.answered === s.total;
+  return `<span class="score${s.right === s.total ? ' full' : ''}">${s.right} of ${s.total} right${done ? '' : ` · ${s.total - s.answered} to go`}</span>`;
+}
 
 export function mount(el) {
   el.innerHTML = `
@@ -112,9 +88,9 @@ export function mount(el) {
     <div class="grid cards">
       ${MODULES.map((m) => `
         <${m.href ? `a href="${m.href}"` : 'div'} class="card ${m.href ? '' : 'soon'}" style="--c:${m.accent}">
-          <div class="card-art">${ART[m.art]}</div>
+          <div class="card-art">${m.img ? `<img src="images/${m.img}.jpg" alt="" width="760" height="300">` : ART[m.art]}</div>
           <div class="card-body">
-            <div class="card-top"><span class="num">Module ${m.n}</span></div>
+            <div class="card-top"><span class="num">Module ${m.n}</span>${scoreTag(m.href.slice(1))}</div>
             <h3>${m.title}</h3>
             <p>${m.q}</p>
             <div class="card-foot">

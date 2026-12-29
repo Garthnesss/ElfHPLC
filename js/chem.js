@@ -8,16 +8,16 @@ export const COMPOUNDS = [
   // lambdaMax (nm) and eps (relative absorbance) drive the UV detector. lambdaMax is the main band a
   // method usually uses; lowUV is how much stronger the compound absorbs in the far UV (~200 nm).
   // ink / inkDark are readable text versions of color on light and dark plots.
-  { id: 'acet', name: 'Acetaminophen', color: '#e4572e', logkw: 1.45, S: 3.2, type: 'neutral', lambdaMax: 245, eps: 1.0, lowUV: 1.8, ink: '#b83a17', inkDark: '#f58a6b', conc: 1.0 },
-  { id: 'caff', name: 'Caffeine', color: '#2a9d8f', logkw: 1.95, S: 3.4, type: 'neutral', lambdaMax: 273, eps: 0.9, lowUV: 3.0, ink: '#1b7469', inkDark: '#4fc3b5', conc: 1.0 },
-  { id: 'asp', name: 'Aspirin', color: '#f3a712', logkw: 2.55, S: 3.6, type: 'acid', pKa: 3.5, lambdaMax: 228, eps: 0.8, lowUV: 2.5, ink: '#8f5f00', inkDark: '#f3a712', conc: 1.0 },
-  { id: 'mpb', name: 'Methylparaben', color: '#669bbc', logkw: 2.62, S: 3.62, type: 'neutral', lambdaMax: 256, eps: 1.1, lowUV: 1.2, ink: '#2f6690', inkDark: '#8fbbd6', conc: 0.8 },
-  { id: 'ibu', name: 'Ibuprofen', color: '#7b2d8b', logkw: 4.3, S: 4.6, type: 'acid', pKa: 4.4, lambdaMax: 222, eps: 0.6, lowUV: 3.0, ink: '#7b2d8b', inkDark: '#d29ade', conc: 1.2 },
+  { id: 'acet', name: 'Acetaminophen', color: '#e4572e', logkw: 0.95, S: 3.4, type: 'neutral', lambdaMax: 245, eps: 1.0, lowUV: 1.8, ink: '#b83a17', inkDark: '#f58a6b', conc: 1.0 },
+  { id: 'caff', name: 'Caffeine', color: '#2a9d8f', logkw: 1.35, S: 3.6, type: 'neutral', lambdaMax: 273, eps: 0.9, lowUV: 3.0, ink: '#1b7469', inkDark: '#4fc3b5', conc: 1.0 },
+  { id: 'asp', name: 'Aspirin', color: '#f3a712', logkw: 2.0, S: 3.6, type: 'acid', pKa: 3.5, lambdaMax: 228, eps: 0.8, lowUV: 2.5, ink: '#8f5f00', inkDark: '#f3a712', conc: 1.0 },
+  { id: 'mpb', name: 'Methylparaben', color: '#669bbc', logkw: 2.2, S: 3.5, type: 'neutral', lambdaMax: 256, eps: 1.1, lowUV: 1.2, ink: '#2f6690', inkDark: '#8fbbd6', conc: 0.8 },
+  { id: 'ibu', name: 'Ibuprofen', color: '#7b2d8b', logkw: 3.1, S: 3.7, type: 'acid', pKa: 4.4, lambdaMax: 222, eps: 0.6, lowUV: 3.0, ink: '#7b2d8b', inkDark: '#d29ade', conc: 1.2 },
 ];
 
 // A basic drug used by the tailing card. It is not in the standard five-compound mix. logkw is set so
 // that it comes out alone, between caffeine and methylparaben, where its tail is easy to see.
-export const BASE_COMPOUND = { id: 'ami', name: 'Amitriptyline', color: '#db2777', logkw: 4.0, S: 4.6, type: 'base', pKa: 9.4, lambdaMax: 239, eps: 0.9, lowUV: 2.0, ink: '#a21158', inkDark: '#f28ab9', conc: 1.0 };
+export const BASE_COMPOUND = { id: 'ami', name: 'Amitriptyline', color: '#db2777', logkw: 3.3, S: 3.9, type: 'base', pKa: 9.4, lambdaMax: 239, eps: 0.9, lowUV: 2.0, ink: '#a21158', inkDark: '#f28ab9', conc: 1.0 };
 
 // uvCutoff: wavelength where 1 cm of the pure solvent absorbs 1 AU. uvDecay: log10 drop per nm above it.
 export const SOLVENTS = {
