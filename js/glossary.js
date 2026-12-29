@@ -14,6 +14,10 @@ const TERMS = {
   pka: ['pKa', 'The pH where half of a compound’s molecules carry a charge. An acid is charged above its pKa, a base below it. Charged molecules prefer water, so they stick less.'],
   buffer: ['Buffer', 'Salts or acids added to the water to hold its pH steady.'],
   frit: ['Frit', 'A fine metal filter at each end of the column. It holds the beads in and is the first thing dirt blocks.'],
+  bead: ['Porous silica', 'The packing: tiny glass-like beads full of holes. Almost all of the C18 sits on the walls of those holes, called pores.'],
+  grating: ['Grating', 'A mirror with very fine grooves that fans light out by wavelength, like a rainbow. Turning it picks the wavelength.'],
+  slit: ['Slit', 'A narrow opening that lets only one thin slice of that fan of light through.'],
+  rotor: ['Injection valve', 'A turning disc that switches the measured sample into the high-pressure flow without stopping the pump.'],
   valve: ['Check valve', 'A one-way valve in the pump head. If it sticks, liquid slips backward and the pressure ripples.'],
   silanol: ['Silanols', 'Bare Si–OH spots on the silica that the C18 does not cover. Basic (positively charged) molecules cling to them.'],
   endcap: ['Endcapped', 'A column treated to cover most of its leftover silanols.'],
@@ -33,15 +37,15 @@ const TERMS = {
 };
 
 const PAGES = {
-  separation: ['c18', 'mobile', 'acn', 'k', 't0'],
-  column: ['c18', 'plates', 'vd', 'mobile'],
+  separation: ['c18', 'bead', 'frit', 'mobile', 'acn', 'k', 't0'],
+  column: ['c18', 'bead', 'plates', 'vd', 'mobile'],
   simulator: ['rp', 'c18', 'mobile', 'acn', 'iso', 'tr', 't0', 'k', 'plates', 'rs', 'pka'],
-  instrument: ['mobile', 'c18', 'buffer', 'frit', 'valve', 'void', 'silanol', 'dad', 'cutoff'],
+  instrument: ['mobile', 'c18', 'buffer', 'frit', 'valve', 'rotor', 'void', 'silanol', 'dad', 'cutoff'],
   calibration: ['std', 'beer', 'eps', 'loq'],
   bench: ['mobile', 'acn', 'frit', 'iso', 'colvol', 'front'],
   troubleshooting: ['frit', 'valve', 'void', 'front', 'silanol', 'endcap', 'ghost', 'pka', 'buffer', 'cutoff', 'iso'],
   chemstation: ['mobile', 'acn', 'iso', 'dad', 'bw', 'eps', 'cutoff', 'vd', 'loq', 'colvol'],
-  flowcell: ['beer', 'eps', 'lmax', 'au', 'cutoff'],
+  flowcell: ['grating', 'slit', 'beer', 'eps', 'lmax', 'au', 'cutoff'],
 };
 
 export function mountGlossary(el, page) {

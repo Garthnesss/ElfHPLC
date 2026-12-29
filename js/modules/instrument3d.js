@@ -1,47 +1,49 @@
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/OrbitControls.js';
-import { applyStudioEnv, makeGlowSprite, makeLabel as label, fitWidth } from '../scene-env.js';
+import {
+  createStage, steel, brushed, darkSteel, paint, graphite, peek, ptfe, plastic, glass, liquid, cutFace,
+  put, turned, rod, ring, cutaway, rounded, plate, roundRect, circle, hex, knurl, route, tubing, texture, decal, shadowFloor,
+} from '../lab3d.js';
 import { mountQuiz } from '../quiz-ui.js';
 
 // Original generic modular HPLC stack, top to bottom. No vendor trade dress.
 const PARTS = [
   {
-    id: 'solvents', name: 'Solvent bottles', y: 6.15, h: 1.4, color: 0x38bdf8,
+    id: 'solvents', name: 'Solvent bottles',
     what: 'Bottle A holds water or aqueous buffer; bottle B holds organic solvent (acetonitrile or methanol). Inlet sinker filters keep particles out of the lines.',
     why: 'The pump draws from these bottles for the entire run. Dust, microbes in old buffer, or dissolved air all end up in your column or detector.',
     chem: 'Solvent names, bottle fill levels, and which channel (A, B, C, D) feeds each percentage.',
     wrong: 'An empty or loose bottle lets the pump pull air: pressure ripples and retention times jump. Old aqueous buffer grows microbes that clog inlet frits.',
   },
   {
-    id: 'detector', name: 'UV detector', y: 4.5, h: 1.05, color: 0xa78bfa,
+    id: 'detector', name: 'UV detector',
     what: 'Shines UV light through a tiny flow cell (~10 µL) and measures how much light the eluting band absorbs. A diode-array detector (DAD) captures every wavelength at once.',
     why: 'Absorbance follows Beer–Lambert (A = ε · path · concentration), so peak area tracks concentration. Each compound has its own absorption bands, so the wavelength decides which ones you see well.',
     chem: 'Signal wavelength, bandwidth, reference wavelength, and peak width / data rate.',
     wrong: 'Air bubbles in the flow cell cause razor-thin spikes. An aging lamp creates fuzzy baseline noise. Working near a solvent’s UV cutoff makes the baseline climb during gradients.',
   },
   {
-    id: 'oven', name: 'Column oven', y: 3.15, h: 1.05, color: 0xfb7185,
+    id: 'oven', name: 'Column oven',
     what: 'Holds the column at a steady temperature (often 30–40 °C) and pre-heats incoming solvent.',
     why: 'Retention shifts roughly 1–2% per °C. Without an oven, peaks drift as the room warms. Higher temperatures also thin the mobile phase and lower backpressure.',
     chem: 'Left/right temperature setpoints and ready/not-ready temperature tolerance.',
     wrong: 'Starting a sequence before the oven equilibrates causes retention drift on the first few injections.',
   },
   {
-    id: 'sampler', name: 'Autosampler', y: 1.8, h: 1.05, color: 0xfbbf24,
+    id: 'sampler', name: 'Autosampler',
     what: 'Draws an exact microliter volume from a sample vial with a precision needle and switches a high-pressure valve to sweep that plug onto the column.',
     why: 'Injection volume must be identical across standards and unknowns so peak areas compare fairly. Needle washing removes sticky traces between vials.',
     chem: 'Injection volume, draw speed, needle wash, and sequence vial positions.',
     wrong: 'Poor needle washing causes carryover peaks in blanks. Sample dissolved in 100% organic splits or fronts early peaks.',
   },
   {
-    id: 'pump', name: 'Pump & degasser', y: 0.45, h: 1.2, color: 0x34d399,
+    id: 'pump', name: 'Pump & degasser',
     what: 'Dual reciprocating pistons deliver steady flow against hundreds of bar while a proportioning valve blends A and B. The inline vacuum degasser strips dissolved air first.',
     why: 'Retention time depends directly on flow and %B precision. Removing dissolved air prevents bubbles from forming when pressure drops in the detector.',
     chem: 'Flow rate, %B or gradient timetable, and min/max pressure limits.',
     wrong: 'Rhythmic pressure ripples mean a bubble or sticky check valve. Steady high pressure means a blockage; low pressure means a leak or empty bottle.',
   },
   {
-    id: 'column', name: 'C18 Column', y: 3.15, h: 0, color: 0x94a3b8, inside: 'oven',
+    id: 'column', name: 'C18 Column',
     what: 'A stainless-steel tube packed with porous C18-coated silica beads where molecules actually separate.',
     why: 'Each compound spends a different fraction of time stuck to the C18 chains (retention factor k), so they travel at different average speeds.',
     chem: 'Column description and serial tracking; flow, gradient and temperature are set in the method.',
@@ -49,32 +51,36 @@ const PARTS = [
   },
 ];
 
-// Tubing. Each bottle has its own line to the pump, which blends them and sends one line on.
-const TUBES = [
-  { color: 0x38bdf8, path: [[-1.25, 6.95, 0], [-1.25, 7.25, 0], [-3.65, 7.25, 0.9], [-3.65, 0.6, 0.9], [-2.5, 0.6, 0.9]] },
-  { color: 0xfbbf24, path: [[1.25, 6.95, 0], [1.25, 7.45, 0], [-3.95, 7.45, 0.4], [-3.95, 0.35, 0.4], [-2.5, 0.35, 0.4]] },
-  { color: 0x38bdf8, path: [
-    [-2.5, 0.45, 1.4], [-3.25, 0.45, 1.4], [-3.25, 1.8, 1.4], [-2.5, 1.8, 1.4],
-    [-2.5, 1.8, 1.7], [-3.25, 1.8, 2.0], [-3.25, 3.15, 2.0], [-1.95, 3.15, 2.0],
-    [1.95, 3.15, 2.0],
-    [3.45, 3.15, 2.0], [3.45, 4.5, 2.0], [2.65, 4.5, 2.0],
-    [3.45, 4.5, 1.0], [3.45, -0.6, 1.0], [4.65, -0.6, 1.0],
-  ] },
-];
+// Where each module sits, bottom to top. apart: how many steps it lifts when the stack is pulled apart.
+const STACK = {
+  detector: { y: 0.95, h: 1.5, apart: 0 },
+  oven: { y: 2.75, h: 2.0, apart: 1 },
+  sampler: { y: 4.85, h: 2.1, apart: 2 },
+  pump: { y: 6.8, h: 1.7, apart: 3 },
+  solvents: { y: 7.72, h: 0.3, apart: 4 },
+};
+const GAP = 1.25;
+const W = 5.4, D = 4.2, FRONT = D / 2;
 
 export function mount(el) {
   el.innerHTML = `
     <h1>The instrument, part by part</h1>
     <p class="question">Why degas? Why a column oven? Why does the detector need a specific wavelength?</p>
-    <p class="lead">Click any module in the 3D stack (or pick one below) to inspect what it does, why it matters, where you set it in ChemStation, and how it fails. Watch water (blue) and organic (amber) leave their bottles, meet in the pump and travel on: bottles → pump → autosampler → column → UV detector → waste.</p>
+    <p class="lead">Click any module in the 3D stack (or pick one below the picture) to inspect what it does, why it matters, where you set it in ChemStation, and how it fails. The doors are off so you can see the working parts. Water (blue) and organic (amber) leave their bottles at the top, meet in the pump and work their way down: bottles → pump → autosampler → column → UV detector → waste.</p>
     <div class="grid lab side">
       <div>
-        <div class="stage" id="stage" style="height:540px">
-          <div class="overlay">Click a module · drag to rotate · scroll to zoom</div>
+        <div class="stage tall" id="stage">
+          <div class="overlay">Click a part · drag to turn</div>
           <div class="stage-bar">
-            <button class="stage-btn" id="explode">Pull stack apart</button>
-            <button class="stage-btn" id="front">Front view</button>
-            <button class="stage-btn" id="pauseFlow">Pause flow</button>
+            <div class="btn-group">
+              <button class="stage-btn" id="names">Names</button>
+              <button class="stage-btn" id="explode">Pull stack apart</button>
+              <button class="stage-btn" id="pauseFlow">Pause flow</button>
+            </div>
+            <div class="btn-group">
+              <button class="stage-btn on" data-cam="whole">Whole stack</button>
+              <button class="stage-btn" data-cam="front">Front</button>
+            </div>
           </div>
         </div>
         <div class="part-pills" id="partPills">
@@ -83,7 +89,7 @@ export function mount(el) {
       </div>
       <div class="panel info" id="info">
         <h3>Pick a module</h3>
-        <p class="hint">Start with the <b>Pump &amp; degasser</b> at the bottom and follow the glowing blue solvent path up through the stack.</p>
+        <p class="hint">Start with the <b>Pump &amp; degasser</b> near the top and follow the solvent down through the stack.</p>
       </div>
     </div>`;
 
@@ -91,211 +97,263 @@ export function mount(el) {
   const info = el.querySelector('#info');
   const partPills = el.querySelector('#partPills');
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
-  stage.appendChild(renderer.domElement);
-
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x090f1e);
-  const disposeEnv = applyStudioEnv(renderer, scene);
-  const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
-  const controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = true;
-  controls.minDistance = 5; controls.maxDistance = 40; controls.maxPolarAngle = Math.PI * 0.55;
-
-  const camGoalPos = new THREE.Vector3(8.5, 5.8, 14);
-  const camGoalTgt = new THREE.Vector3(0, 3.1, 0);
-  let camLerping = false;
-  function home() {
-    camGoalPos.set(8.8, 6.0, 15);
-    camGoalTgt.set(0, 3.3, 0);
-    fitWidth(camera, camGoalPos, camGoalTgt, 5.6);
-  }
-  function frontView() {
-    camGoalPos.set(0, 4.2, 18);
-    camGoalTgt.set(0, 3.4, 0);
-    fitWidth(camera, camGoalPos, camGoalTgt, 5.6);
-    camLerping = true;
-  }
-  camera.position.copy(camGoalPos);
-  controls.target.copy(camGoalTgt);
-  controls.addEventListener('start', () => { camLerping = false; });
-
-  scene.add(new THREE.HemisphereLight(0xbae6fd, 0x0f172a, 0.75));
-  const sun = new THREE.DirectionalLight(0xffffff, 1.5); sun.position.set(7, 13, 10); scene.add(sun);
-  const rim = new THREE.DirectionalLight(0x38bdf8, 0.8); rim.position.set(-8, 4, -8); scene.add(rim);
-
-  const grid = new THREE.GridHelper(32, 24, 0x1e293b, 0x111a2e);
-  grid.position.y = -1.35;
-  scene.add(grid);
-
-  const stack = new THREE.Group(); scene.add(stack);
-  const meshes = [];
-  const chassisMat = () => new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.12 });
-  const darkBayMat = () => new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5, metalness: 0.3 });
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.85, roughness: 0.22 });
-
-  const pistons = [];
-  let uvBeam = null;
-  let uvHalo = null;
-  let needle = null;
-
-  for (const part of PARTS) {
-    const g = new THREE.Group(); g.position.y = part.y; g.userData.baseY = part.y; stack.add(g);
-
-    if (part.id === 'solvents') {
-      const tray = new THREE.Mesh(new THREE.BoxGeometry(5.1, 0.22, 3.3), chassisMat()); tray.position.y = -0.6; g.add(tray);
-      tray.userData.part = part; meshes.push(tray);
-      for (const [x, liqCol, txt] of [[-1.25, 0x38bdf8, 'A: Water / Buffer'], [1.25, 0xfbbf24, 'B: Organic']]) {
-        const glass = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.56, 0.56, 1.15, 28),
-          new THREE.MeshPhysicalMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.35, roughness: 0.08, clearcoat: 1 }),
-        );
-        glass.position.set(x, 0.08, 0); g.add(glass);
-        const liquid = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.51, 0.51, 0.78, 24),
-          new THREE.MeshStandardMaterial({ color: liqCol, emissive: liqCol, emissiveIntensity: 0.18, transparent: true, opacity: 0.75, roughness: 0.2 }),
-        );
-        liquid.position.set(x, -0.08, 0); g.add(liquid);
-        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.28, 18), new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.3 }));
-        cap.position.set(x, 0.78, 0); g.add(cap);
-        const dip = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.25, 8), new THREE.MeshStandardMaterial({ color: 0x94a3b8 }));
-        dip.position.set(x, 0.12, 0); g.add(dip);
-        g.add(label(txt, x * 1.25, 1.75, 0, 0.45));
-        glass.userData.part = part; liquid.userData.part = part; meshes.push(glass, liquid);
-      }
-    } else if (part.id === 'column') {
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 3.4, 24), steelMat);
-      col.rotation.z = Math.PI / 2; col.position.set(0, 0, 2.0); g.add(col);
-      for (const sx of [-1.72, 1.72]) {
-        const nut = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.22, 6), new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.85, roughness: 0.25 }));
-        nut.rotation.z = Math.PI / 2; nut.position.set(sx, 0, 2.0); g.add(nut);
-      }
-      col.userData.part = part; meshes.push(col);
-    } else {
-      const box = new THREE.Mesh(new THREE.BoxGeometry(5.1, part.h, 3.25), chassisMat()); g.add(box);
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(5.12, 0.12, 3.27), new THREE.MeshStandardMaterial({ color: part.color, emissive: part.color, emissiveIntensity: 0.35, roughness: 0.3 }));
-      stripe.position.y = part.h / 2 - 0.08; g.add(stripe);
-      const bay = new THREE.Mesh(new THREE.BoxGeometry(3.7, part.h * 0.58, 0.12), darkBayMat());
-      bay.position.set(-0.2, -0.05, 1.6); g.add(bay);
-      // Status LED
-      const led = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), new THREE.MeshBasicMaterial({ color: part.color }));
-      led.position.set(2.1, 0.1, 1.66); g.add(led);
-
-      if (part.id === 'pump') {
-        // Dual animated reciprocating pistons!
-        for (const px of [-0.95, 0.45]) {
-          const head = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.35, 16), steelMat);
-          head.rotation.z = Math.PI / 2; head.position.set(px, -0.05, 1.68); g.add(head);
-          const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.42, 12), new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.6, roughness: 0.2 }));
-          rod.rotation.z = Math.PI / 2; rod.position.set(px + 0.25, -0.05, 1.68); g.add(rod);
-          pistons.push({ rod, baseX: px + 0.25, phase: px < 0 ? 0 : Math.PI });
-        }
-      } else if (part.id === 'sampler') {
-        // Mini rack of colorful sample vials behind the bay
-        const vialColors = [0xe4572e, 0x2a9d8f, 0xf3a712, 0x669bbc, 0x7b2d8b, 0x38bdf8];
-        for (let i = 0; i < 6; i++) {
-          const vx = -1.5 + i * 0.52;
-          const v = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.34, 12), new THREE.MeshStandardMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.7 }));
-          v.position.set(vx, -0.1, 1.66); g.add(v);
-          const vc = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.09, 12), new THREE.MeshStandardMaterial({ color: vialColors[i] }));
-          vc.position.set(vx, 0.11, 1.66); g.add(vc);
-        }
-        needle = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.012, 0.36, 8), steelMat);
-        needle.position.set(-0.46, 0.25, 1.66); g.add(needle);
-      } else if (part.id === 'detector') {
-        // Glowing UV beam + optical halo inside window
-        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), new THREE.MeshBasicMaterial({ color: 0xc084fc }));
-        lamp.position.set(-1.3, -0.05, 1.68); g.add(lamp);
-        uvBeam = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.04, 0.04, 2.3, 10),
-          new THREE.MeshBasicMaterial({ color: 0xa855f7, transparent: true, opacity: 0.75 }),
-        );
-        uvBeam.rotation.z = Math.PI / 2; uvBeam.position.set(-0.15, -0.05, 1.68); g.add(uvBeam);
-        uvHalo = makeGlowSprite(0xa855f7, 2.2, 0.65);
-        uvHalo.position.set(-1.3, -0.05, 1.78); g.add(uvHalo);
-      } else if (part.id === 'oven') {
-        box.material.transparent = true; box.material.opacity = 0.32;
-        bay.visible = false;
-        const warmGlow = makeGlowSprite(0xfb7185, 3.6, 0.28);
-        warmGlow.position.set(0, 0, 1.2); g.add(warmGlow);
-      }
-
-      g.add(label(part.name, 0, part.id === 'oven' ? 0.36 : 0.3, 1.78, part.id === 'oven' ? 0.38 : 0.44));
-      box.userData.part = part; stripe.userData.part = part; bay.userData.part = part;
-      meshes.push(box, stripe, bay);
-    }
-    // One clear outline marks the selected part, without recoloring anything.
-    const size = part.id === 'column' ? [4.0, 0.62, 0.62] : part.id === 'solvents' ? [5.3, 1.75, 3.45] : [5.3, part.h + 0.08, 3.45];
-    const outline = new THREE.Mesh(
-      new THREE.BoxGeometry(...size),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.1, depthWrite: false }),
-    );
-    outline.add(new THREE.LineSegments(new THREE.EdgesGeometry(outline.geometry), new THREE.LineBasicMaterial({ color: 0x7dd3fc })));
-    outline.position.set(0, part.id === 'solvents' ? 0.15 : 0, part.id === 'column' ? 2.0 : 0);
-    outline.visible = false;
-    g.add(outline);
-    part.outline = outline;
-    part.group = g;
-  }
-
-  const waste = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.9, 20), new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5 }));
-  waste.position.set(4.95, -0.9, 1.0); scene.add(waste);
-  scene.add(label('Waste', 4.95, -0.12, 1.0, 0.4));
-
-  // Capillary tubing and glowing solvent pulses.
-  const lines = TUBES.map(({ color, path }) => {
-    const curve = new THREE.CurvePath();
-    for (let i = 0; i < path.length - 1; i++) {
-      curve.add(new THREE.LineCurve3(new THREE.Vector3(...path[i]), new THREE.Vector3(...path[i + 1])));
-    }
-    const length = curve.getLength();
-    const tube = new THREE.Mesh(
-      new THREE.TubeGeometry(curve, 400, 0.052, 8, false),
-      new THREE.MeshStandardMaterial({ color: 0x64748b, transparent: true, opacity: 0.55 }),
-    );
-    const n = Math.round(length * 2.1);
-    const dots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.075, 8, 6), new THREE.MeshBasicMaterial({ color }), n);
-    dots.frustumCulled = false;
-    scene.add(tube, dots);
-    return { curve, length, tube, dots, n };
+  let explodeT = 0, exploded = false, flowPaused = false;
+  const lift = (id) => (STACK[id === 'column' ? 'oven' : id].apart * GAP);
+  const partY = (id) => STACK[id === 'column' ? 'oven' : id].y;
+  // Aim at a module wherever it is about to be.
+  const aim = (id, dx = 0, dy = 0) => () => [dx, partY(id) + dy + (exploded ? lift(id) : 0), 1];
+  const lab = createStage(stage, {
+    label: 'HPLC stack with its doors off: solvent bottles, pump, autosampler, column oven, UV detector and a waste bottle.',
+    reach: 13, sun: [-7, 16, 13], minDistance: 5, maxDistance: 60, maxTilt: 1.58,
+    views: {
+      whole: { target: () => (exploded ? [0.7, 7.5, 0] : [0.7, 5.35, 0]), turn: 0.42, tilt: 0.2, w: 12.5, h: 12.4 },
+      apart: { target: [0.7, 8, 0], turn: 0.42, tilt: 0.16, w: 13, h: 18 },
+      front: { target: () => (exploded ? [0.7, 7.6, 0] : [0.7, 5.35, 0]), turn: 0, tilt: 0.06, w: 12, h: 12 },
+      frontApart: { target: [0.7, 7.6, 0], turn: 0, tilt: 0.05, w: 13, h: 16.8 },
+      solvents: { target: aim('solvents', 0, 1.35), turn: 0.3, tilt: 0.16, w: 7, h: 4.2 },
+      pump: { target: aim('pump'), turn: 0.28, tilt: 0.16, w: 6.4, h: 3 },
+      sampler: { target: aim('sampler'), turn: 0.28, tilt: 0.3, w: 6.4, h: 3.1 },
+      oven: { target: aim('oven'), turn: 0.28, tilt: 0.2, w: 6.4, h: 3 },
+      column: { target: aim('column', -0.1, 0.05), turn: 0.12, tilt: 0.18, w: 5, h: 2.3 },
+      detector: { target: aim('detector'), turn: 0.28, tilt: 0.26, w: 6.4, h: 2.9 },
+    },
   });
+  const { scene } = lab;
+  const M = {
+    case: paint(), bay: graphite({ color: '#39434c', roughness: 0.6 }), dark: graphite(), steel: steel(), brushed: brushed(), gun: darkSteel(),
+    peek: peek(), ptfe: ptfe(), blue: plastic('#2f6fb0'), glass: glass(), seam: graphite({ color: '#1c2329', roughness: 0.8 }), cut: cutFace(),
+  };
+  const X90 = [Math.PI / 2, 0, 0], Z90 = [0, 0, Math.PI / 2];
+  const groups = {}, rings = {};
+  const metalLine = (g, pts, r = 0.028, bend = 0.12) => put(g, new THREE.TubeGeometry(route(pts, bend), 60, r, 8), M.steel);
+  const nut = (g, at, turn = X90, r = 0.09, m = M.gun) => put(g, hex(r, 0.14), m, at, { turn });
+  const tag = (g, lines, w, h, at, opt, turn) => { const d = decal(lines, w, h, opt); return put(g, d.geometry, d.material, at, { cast: false, turn }); };
 
-  const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
+  // A module: casing with an open bay, status light, name and side vents.
+  function module(id, name) {
+    const { y, h } = STACK[id], g = new THREE.Group();
+    g.userData = { part: id, y }; g.position.y = y; scene.add(g); groups[id] = g;
+    const bw = 4.5, bh = h - 0.36, depth = 1.5;
+    put(g, rounded(W, h, D - depth, 0.14), M.case, [0, 0, -depth / 2]);
+    put(g, plate(roundRect(W, h, 0.14), depth + 0.12, { holes: [roundRect(bw, bh, 0.08, -0.22).reverse()], bevel: 0.05 }), M.case, [0, 0, FRONT - (depth + 0.12) / 2]);
+    put(g, new THREE.PlaneGeometry(bw + 0.1, bh + 0.1), M.bay, [-0.22, 0, FRONT - depth + 0.02]);
+    put(g, rounded(W - 0.3, 0.1, D - 0.3, 0.04), M.seam, [0, -h / 2 - 0.04, 0]);
+    put(g, new THREE.CapsuleGeometry(0.035, h * 0.36, 4, 10), new THREE.MeshStandardMaterial({ color: '#0f5132', emissive: '#22c55e', emissiveIntensity: 1.3, roughness: 0.4 }), [2.38, h * 0.16, FRONT + 0.005], { cast: false });
+    tag(g, [name], 0.66, 0.11, [2.38, -0.08 - 0.33 - (h - 1.5) * 0.12, FRONT + 0.003], { size: 0.85, ink: '#33424c' }, [0, 0, Math.PI / 2]);
+    for (const s of [-1, 1]) for (let i = 0; i < 7; i++) put(g, rounded(0.03, h * 0.5, 0.09, 0.012, 2), M.seam, [s * W / 2, 0, -1.5 + i * 0.22], { cast: false });
+    // Frame that lights up when the module is picked.
+    rings[id] = put(g, plate(roundRect(W + 0.16, h + 0.1, 0.18), 0.07, { holes: [roundRect(W - 0.02, h - 0.08, 0.12).reverse()], bevel: 0.015 }), new THREE.MeshStandardMaterial({ color: '#0ea5e9', emissive: '#0ea5e9', emissiveIntensity: 0.6 }), [0, 0, FRONT + 0.01], { cast: false });
+    rings[id].visible = false;
+    g.floor = -bh / 2; g.back = FRONT - depth + 0.05;
+    return g;
+  }
+  const Zf = FRONT - 0.55; // working plane inside the bays
+
+  // ---- Bottles in their tray
+  const top = new THREE.Group(); top.userData = { part: 'solvents', y: STACK.solvents.y }; top.position.y = STACK.solvents.y; scene.add(top); groups.solvents = top;
+  put(top, plate(roundRect(W, D, 0.2), 0.42, { holes: [roundRect(W - 0.24, D - 0.24, 0.12).reverse()], bevel: 0.04 }), M.case, [0, 0.06, 0], { turn: X90 });
+  put(top, rounded(W - 0.1, 0.1, D - 0.1, 0.03), M.bay, [0, -0.1, 0]);
+  rings.solvents = put(top, plate(roundRect(W + 0.16, 0.52, 0.16), 0.07, { holes: [roundRect(W - 0.02, 0.36, 0.08).reverse()], bevel: 0.015 }), new THREE.MeshStandardMaterial({ color: '#0ea5e9', emissive: '#0ea5e9', emissiveIntensity: 0.6 }), [0, 0.06, FRONT + 0.01], { cast: false });
+  rings.solvents.visible = false;
+  function bottle(g, x, z, lines, color, cap, level, s = 1) {
+    const b = new THREE.Group(); b.position.set(x, -0.04, z); b.scale.setScalar(s); g.add(b);
+    const shell = [[0, 0.02], [0.78, 0.02], [0.86, 0.1], [0.86, 1.42], [0.83, 1.55], [0.74, 1.68], [0.42, 1.88], [0.36, 1.96], [0.36, 2.16]];
+    put(b, turned(shell), M.glass, null, { cast: false }).renderOrder = 5;
+    put(b, turned([[0, 0.07], [0.74, 0.07], [0.8, 0.13], [0.8, level], [0, level]]), liquid(color));
+    const skin = put(b, turned([[0, 0.05], [0.82, 0.05], [0.84, 0.12], [0.84, 1.2], [0, 1.2]]), M.glass); skin.visible = false;
+    put(b, knurl(0.46, 0.36, 30), cap, [0, 2.3, 0]);
+    put(b, turned(rod(0.2, 2.46, 2.58, 0.02)), M.ptfe);
+    // Pick-up line and its sinker filter.
+    put(b, new THREE.CylinderGeometry(0.035, 0.035, 2.25, 10), M.ptfe, [0, 1.35, 0]);
+    put(b, turned(rod(0.1, 0.12, 0.46, 0.03)), darkSteel({ roughness: 0.7 }));
+    const paper = decal(lines, 1.05, 0.52, { back: '#fdfdfb', size: 0.62 });
+    const wrap = turned([[0.868, 0.52], [0.868, 1.04]], { seg: 24, from: -0.62, sweep: 1.24 });
+    const uv = wrap.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) / 0.52);
+    paper.geometry.dispose();
+    put(b, wrap, paper.material, null, { cast: false }).renderOrder = 6;
+    return b;
+  }
+  bottle(top, -1.3, 0.35, ['A', 'Water + buffer'], '#a9dcf5', M.blue, 1.18);
+  bottle(top, 1.3, 0.35, ['B', 'Acetonitrile'], '#f6cf83', plastic('#d28b1c'), 0.98);
+
+  // ---- Pump and degasser
+  const pump = module('pump', 'PUMP');
+  // Degasser: vacuum chamber with a coil of thin gas-permeable tubing behind a window.
+  put(pump, rounded(1.15, 1.06, 0.5, 0.06), M.dark, [-1.78, 0, Zf - 0.35]);
+  const coil = (r, turns, len, n = 160) => new THREE.CatmullRomCurve3(Array.from({ length: n }, (_, i) => new THREE.Vector3((i / (n - 1) - 0.5) * len, Math.cos(i / n * turns * 6.283) * r, Math.sin(i / n * turns * 6.283) * r)));
+  put(pump, new THREE.TubeGeometry(coil(0.17, 9, 0.8), 260, 0.024, 7), M.ptfe, [-1.78, 0.2, Zf - 0.06]);
+  put(pump, new THREE.TubeGeometry(coil(0.17, 9, 0.8), 260, 0.024, 7), M.ptfe, [-1.78, -0.24, Zf - 0.06]);
+  put(pump, rounded(1.02, 0.94, 0.42, 0.05), glass({ body: 0.1 }), [-1.78, 0, Zf - 0.05], { cast: false }).renderOrder = 5;
+  // Proportioning valve: opens for A and B in turn to set the blend.
+  put(pump, turned(rod(0.27, 0, 0.42, 0.04)), M.ptfe, [-0.78, 0.02, Zf - 0.35], { turn: X90 });
+  put(pump, rounded(0.36, 0.36, 0.5, 0.05), M.dark, [-0.78, 0.02, Zf - 0.55]);
+  for (const a of [0.6, 2.2, 3.7, 5.3]) nut(pump, [-0.78 + Math.cos(a) * 0.17, 0.02 + Math.sin(a) * 0.17, Zf + 0.09], X90, 0.05, M.blue);
+  // Two pump heads, sawn open: a sapphire piston, and a ball valve below and above.
+  const heads = [0.15, 1.32].map((x, i) => {
+    const h = new THREE.Group(); h.position.set(x, 0, Zf - 0.12); pump.add(h);
+    put(h, plate(roundRect(0.92, 0.86, 0.08), 0.62, { holes: [roundRect(0.62, 0.26, 0.05, 0.06).reverse()], bevel: 0.03 }), M.brushed);
+    put(h, new THREE.PlaneGeometry(0.76, 0.3), new THREE.MeshStandardMaterial({ color: '#bfe6fb', emissive: '#38a7e0', emissiveIntensity: 0.25, roughness: 0.3 }), [0.06, 0, -0.1], { cast: false });
+    const piston = put(h, new THREE.CylinderGeometry(0.095, 0.095, 0.5, 24), ptfe({ color: '#fbfdff', roughness: 0.08 }), [0.3, 0, 0.06], { turn: Z90 });
+    put(h, turned(ring(0.1, 0.17, -0.045, 0.045, 0.01), { closed: true }), M.dark, [0.31, 0, 0.06], { turn: Z90 });
+    put(h, turned(rod(0.21, 0, 0.3, 0.03)), M.steel, [0.46, 0, 0], { turn: [0, 0, -Math.PI / 2] });
+    for (const [bx, by] of [[-0.36, 0.33], [0.36, 0.33], [-0.36, -0.33], [0.36, -0.33]]) put(h, turned([[0, 0.05], [0.028, 0.05], [0.028, 0.07], [0.055, 0.07], [0.055, 0], [0, 0]].reverse(), { seg: 20 }), M.gun, [bx, by, 0.31], { turn: X90 });
+    const balls = [-1, 1].map((s) => {
+      put(h, hex(0.17, 0.24), M.gun, [-0.16, s * 0.53, 0.02]);
+      put(h, turned(rod(0.12, -0.05, 0.05)), M.steel, [-0.16, s * 0.68, 0.02]);
+      put(h, turned(ring(0.05, 0.1, -0.07, 0.07, 0.01), { closed: true }), glass({ body: 0.2 }), [-0.16, s * 0.29, 0.31], { cast: false });
+      return put(h, new THREE.SphereGeometry(0.055, 16, 12), plastic('#d2203f'), [-0.16, s * 0.29, 0.33]);
+    });
+    return { piston, balls, phase: i * Math.PI };
+  });
+  put(pump, knurl(0.17, 0.2, 18), M.dark, [1.9, 0.42, Zf + 0.1], { turn: X90 }); // purge valve
+  put(pump, rounded(0.26, 0.26, 0.3, 0.04), M.steel, [1.9, 0.42, Zf - 0.12]);
+  const zc = Zf - 0.1;
+  metalLine(pump, [[-0.78, -0.2, Zf - 0.1], [-0.78, -0.72, zc], [-0.01, -0.72, zc], [-0.01, -0.6, zc]]);
+  metalLine(pump, [[-0.01, 0.66, zc], [-0.01, 0.75, zc], [0.62, 0.75, zc], [0.62, -0.75, zc], [1.16, -0.75, zc], [1.16, -0.6, zc]]);
+  metalLine(pump, [[1.16, 0.66, zc], [1.16, 0.75, zc], [1.9, 0.75, zc], [1.9, 0.5, zc]]);
+  metalLine(pump, [[-1.4, -0.24, Zf], [-1.02, -0.24, Zf], [-1.02, -0.06, Zf + 0.16], [-0.93, -0.06, Zf + 0.1]], 0.03, 0.06);
+  metalLine(pump, [[-1.4, 0.2, Zf], [-1.02, 0.2, Zf], [-1.02, 0.12, Zf + 0.16], [-0.93, 0.12, Zf + 0.1]], 0.03, 0.06);
+
+  // ---- Autosampler
+  const sampler = module('sampler', 'SAMPLER');
+  const tray = -0.42;
+  put(sampler, rounded(2.7, 0.14, 1.2, 0.04), M.dark, [-1, tray - 0.32, Zf - 0.1]);
+  put(sampler, plate(roundRect(2.6, 1.1, 0.06), 0.07, { holes: [].concat(...[0, 1, 2].map((r) => Array.from({ length: 6 }, (_, c) => circle(0.145, 20, -1.05 + c * 0.42, -0.36 + r * 0.36).reverse()))), bevel: 0.01 }), M.brushed, [-1, tray + 0.02, Zf - 0.1], { turn: X90 });
+  const VIAL = ['#f4b860', '#8fd0c6', '#f1a08c', '#b8d4ec', '#d9b6e2', '#f7de9b'];
+  const vialGlass = glass({ body: 0.12, edge: 0.7 }), capMat = plastic('#2b6cb0'), septum = plastic('#c94f3d');
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 6; c++) {
+    const at = [-2.05 + c * 0.42, tray - 0.24, Zf - 0.46 + r * 0.36];
+    put(sampler, turned([[0, 0], [0.12, 0], [0.13, 0.02], [0.13, 0.38], [0.08, 0.44], [0.08, 0.5]], { seg: 24 }), vialGlass, at, { cast: false }).renderOrder = 5;
+    put(sampler, new THREE.CylinderGeometry(0.11, 0.11, 0.26, 18), plastic(VIAL[(c + r * 2) % 6], { transparent: true, opacity: 0.85 }), [at[0], at[1] + 0.15, at[2]]);
+    put(sampler, turned(ring(0.045, 0.1, 0.47, 0.6, 0.015), { closed: true, seg: 24 }), capMat, at);
+    put(sampler, new THREE.CylinderGeometry(0.05, 0.05, 0.02, 14), septum, [at[0], at[1] + 0.58, at[2]]);
+  }
+  // Needle arm on its rail. It draws from a vial, then delivers at the seat beside the valve.
+  put(sampler, rounded(4.2, 0.1, 0.1, 0.03), M.steel, [-0.25, 0.68, Zf - 0.55]);
+  put(sampler, rounded(4.2, 0.1, 0.1, 0.03), M.steel, [-0.25, 0.5, Zf - 0.55]);
+  const arm = new THREE.Group(); sampler.add(arm);
+  put(arm, rounded(0.42, 0.42, 0.22, 0.05), M.dark, [0, 0.58, Zf - 0.45]);
+  put(arm, rounded(0.2, 0.2, 0.66, 0.04), M.case, [0, 0.58, Zf - 0.12]);
+  const needle = new THREE.Group(); arm.add(needle);
+  put(needle, rounded(0.17, 0.32, 0.17, 0.04), M.blue, [0, 0.52, Zf + 0.1]);
+  put(needle, new THREE.CylinderGeometry(0.022, 0.022, 0.42, 12), M.steel, [0, 0.16, Zf + 0.1]);
+  put(needle, new THREE.CylinderGeometry(0.022, 0.002, 0.08, 12), M.steel, [0, -0.09, Zf + 0.1]);
+  const SEAT = [0.72, -0.3];
+  put(sampler, turned(rod(0.17, -0.12, 0.1, 0.03)), M.peek, [SEAT[0], SEAT[1], Zf + 0.1]);
+  put(sampler, rounded(0.4, 0.5, 0.4, 0.05), M.dark, [SEAT[0], SEAT[1] - 0.36, Zf + 0.05]);
+  // Six-port valve, with the sample loop across two ports.
+  const VX = 1.5, VY = -0.28;
+  put(sampler, turned(rod(0.44, 0, 0.36, 0.05)), M.brushed, [VX, VY, Zf - 0.3], { turn: X90 });
+  put(sampler, turned(rod(0.3, 0, 0.5, 0.04)), M.dark, [VX, VY, Zf - 0.72], { turn: X90 });
+  put(sampler, turned(rod(0.09, 0, 0.05, 0.02)), M.gun, [VX, VY, Zf + 0.06], { turn: X90 });
+  const port = (i) => [VX + Math.cos(i * Math.PI / 3 + Math.PI / 6) * 0.29, VY + Math.sin(i * Math.PI / 3 + Math.PI / 6) * 0.29];
+  for (let i = 0; i < 6; i++) { const [x, y] = port(i); nut(sampler, [x, y, Zf + 0.12], X90, 0.075, M.peek); }
+  const loopCurve = new THREE.CatmullRomCurve3([[...port(0), Zf + 0.12], [...port(0), Zf + 0.34], ...Array.from({ length: 40 }, (_, i) => [VX + 0.12 + Math.cos(i / 40 * 18.8 + 0.6) * 0.24, 0.42 + Math.sin(i / 40 * 18.8 + 0.6) * 0.24, Zf + 0.3 - i * 0.006]), [...port(1), Zf + 0.34], [...port(1), Zf + 0.12]].map((q) => new THREE.Vector3(...q)));
+  put(sampler, new THREE.TubeGeometry(loopCurve, 260, 0.024, 8), M.steel);
+  metalLine(sampler, [[SEAT[0], SEAT[1] - 0.05, Zf + 0.26], [SEAT[0], SEAT[1] - 0.05, Zf + 0.4], [port(3)[0], port(3)[1], Zf + 0.4], [port(3)[0], port(3)[1], Zf + 0.12]], 0.024, 0.08);
+
+  // ---- Column oven and column
+  const oven = module('oven', 'OVEN');
+  const heat = new THREE.MeshStandardMaterial({ color: '#8a4a33', emissive: '#ff6a2a', emissiveIntensity: 0.22, metalness: 0.5, roughness: 0.5 });
+  put(oven, rounded(3.7, 1.35, 0.14, 0.04), M.cut, [-0.3, 0, FRONT - 1.4]);
+  for (let i = 0; i < 24; i++) put(oven, rounded(0.06, 1.2, 0.26, 0.02, 2), i % 2 ? M.brushed : heat, [-2.03 + i * 0.15, 0, FRONT - 1.24]);
+  for (const y of [-0.68, 0.68]) put(oven, rounded(3.5, 0.05, 0.05, 0.02), new THREE.MeshStandardMaterial({ color: '#ff8a4c', emissive: '#ff6a2a', emissiveIntensity: 1.2 }), [-0.3, y, FRONT - 1.05], { cast: false });
+  const screen = tag(oven, ['30.0 °C'], 0.78, 0.26, [-1.75, -0.66, Zf + 0.12], { back: '#0d1a16', ink: '#7ff0b2', size: 0.8 });
+  screen.material.emissive = new THREE.Color('#ffffff'); screen.material.emissiveMap = screen.material.map; screen.material.emissiveIntensity = 0.6;
+  put(oven, rounded(0.9, 0.36, 0.1, 0.04), M.dark, [-1.75, -0.66, Zf + 0.05]);
+  const col = new THREE.Group(); col.userData = { part: 'column' }; col.position.set(-0.3, 0.05, Zf); oven.add(col); groups.column = col;
+  const CL = 1.35;
+  put(col, turned(rod(0.17, -CL, CL, 0.02)), M.brushed, null, { turn: Z90 });
+  for (const s of [-1, 1]) {
+    put(col, hex(0.26, 0.36), M.steel, [s * (CL + 0.02), 0, 0], { turn: Z90 });
+    put(col, turned(rod(0.19, -0.13, 0.13, 0.03)), M.steel, [s * (CL + 0.26), 0, 0], { turn: Z90 });
+    put(col, knurl(0.15, 0.24, 16), M.peek, [s * (CL + 0.5), 0, 0], { turn: Z90 });
+    put(oven, rounded(0.16, 0.24, 0.62, 0.04), M.dark, [-0.3 + s * 0.85, -0.16, Zf - 0.28]);
+    put(oven, turned(ring(0.18, 0.24, -0.09, 0.09, 0.02), { closed: true, from: 1.9, sweep: 4.0 }), M.dark, [-0.3 + s * 0.85, 0.05, Zf], { turn: Z90 }).material.side = THREE.DoubleSide;
+  }
+  const lab2 = turned([[0.174, -0.62], [0.174, 0.62]], { seg: 20, from: -0.95, sweep: 1.9 });
+  const luv = lab2.attributes.uv; for (let i = 0; i < luv.count; i++) { const u = luv.getX(i); luv.setXY(i, luv.getY(i) / 1.24, 1 - u); }
+  put(col, lab2, decal(['C18   150 × 4.6 mm   5 µm   FLOW →'], 1.24, 0.33, { back: '#f7f8f6', size: 0.34 }).material, null, { turn: [0, 0, -Math.PI / 2], cast: false });
+  rings.column = put(col, plate(roundRect(4.05, 0.72, 0.2), 0.05, { holes: [roundRect(3.93, 0.6, 0.15).reverse()], bevel: 0.012 }), new THREE.MeshStandardMaterial({ color: '#0ea5e9', emissive: '#0ea5e9', emissiveIntensity: 0.6 }), [0, 0, 0.1], { cast: false });
+  rings.column.visible = false;
+
+  // ---- UV detector: lamp, lens, flow cell, diode array
+  const det = module('detector', 'DETECTOR');
+  put(det, rounded(4.2, 0.1, 1.1, 0.03), M.dark, [-0.25, -0.5, Zf - 0.15]);
+  const uv = new THREE.MeshBasicMaterial({ color: '#a26bff', transparent: true, opacity: 0.85 });
+  put(det, plate(roundRect(0.92, 0.86, 0.08), 0.8, { holes: [roundRect(0.6, 0.56, 0.06).reverse()], bevel: 0.03 }), M.brushed, [-1.88, -0.02, Zf - 0.12]);
+  for (let i = 0; i < 5; i++) put(det, rounded(0.94, 0.035, 0.84, 0.01, 2), M.gun, [-1.88, 0.46 + i * 0.05, Zf - 0.12]);
+  put(det, turned([[0, -0.2], [0.12, -0.2], [0.17, -0.1], [0.17, 0.1], [0.1, 0.21], [0, 0.22]], { seg: 30 }), glass({ color: '#b79cff', body: 0.3 }), [-1.88, -0.02, Zf], { cast: false });
+  const bulb = put(det, new THREE.SphereGeometry(0.075, 18, 14), new THREE.MeshBasicMaterial({ color: '#f3eaff' }), [-1.88, -0.02, Zf], { cast: false });
+  const glow = put(det, new THREE.PlaneGeometry(1.5, 1.5), new THREE.MeshBasicMaterial({ map: texture(128, 128, (g) => { const k = g.createRadialGradient(64, 64, 2, 64, 64, 62); k.addColorStop(0, 'rgba(214,190,255,1)'); k.addColorStop(0.35, 'rgba(162,107,255,.45)'); k.addColorStop(1, 'rgba(162,107,255,0)'); g.fillStyle = k; g.fillRect(0, 0, 128, 128); }), transparent: true, depthWrite: false }), [-1.88, -0.02, Zf + 0.31], { cast: false, receive: false });
+  put(det, new THREE.CylinderGeometry(0.035, 0.035, 3.1, 14), uv, [-0.1, -0.02, Zf], { turn: Z90, cast: false, receive: false });
+  put(det, new THREE.SphereGeometry(0.24, 30, 20).scale(0.32, 1, 1), glass({ color: '#9ccbe0', body: 0.25, edge: 0.8 }), [-1.02, -0.02, Zf], { cast: false });
+  put(det, turned(ring(0.23, 0.3, -0.06, 0.06, 0.015), { closed: true }), M.dark, [-1.02, -0.02, Zf], { turn: Z90 });
+  put(det, rounded(0.14, 0.3, 0.14, 0.03), M.dark, [-1.02, -0.36, Zf]);
+  // Flow cell block, cut open along the light path.
+  put(det, plate(roundRect(1.05, 0.72, 0.06), 0.6, { holes: [roundRect(0.72, 0.2, 0.03).reverse()], bevel: 0.025 }), M.steel, [0, -0.02, Zf - 0.05]);
+  put(det, new THREE.PlaneGeometry(0.76, 0.24), new THREE.MeshStandardMaterial({ color: '#dff1fa', roughness: 0.2 }), [0, -0.02, Zf - 0.12], { cast: false });
+  for (const s of [-1, 1]) { put(det, turned(rod(0.14, 0, 0.05, 0.01)), glass({ body: 0.3 }), [s * 0.52, -0.02, Zf], { turn: Z90 }); nut(det, [s * 0.3, -0.02 + s * 0.4, Zf], [0, 0, 0], 0.09, M.peek); }
+  put(det, rounded(0.5, 0.86, 0.72, 0.05), M.dark, [1.45, -0.02, Zf - 0.1]);
+  put(det, new THREE.PlaneGeometry(0.34, 0.5), new THREE.MeshStandardMaterial({ map: texture(128, 64, (g, w, h) => { g.fillStyle = '#10151a'; g.fillRect(0, 0, w, h); for (let i = 0; i < 26; i++) { g.fillStyle = `hsl(${290 - i * 10} 70% 62%)`; g.fillRect(4 + i * 4.7, 10, 3, h - 20); } }), roughness: 0.3 }), [1.195, -0.02, Zf], { turn: [0, -Math.PI / 2, 0], cast: false });
+
+  // ---- Waste, bench
+  const waste = new THREE.Group(); waste.position.set(4.35, 0.06, 0.9); scene.add(waste);
+  bottle(waste, 0, 0, ['WASTE', 'organic + aqueous'], '#d5c99a', plastic('#a83232'), 0.66);
+  for (const [x, z] of [[-2.2, 1.6], [2.2, 1.6], [-2.2, -1.6], [2.2, -1.6]]) put(scene, turned(rod(0.22, 0, 0.16)), M.seam, [x, 0, z]);
+  scene.add(shadowFloor(0));
+
+  // ---- Tubing between modules. Each end belongs to a part, so the lines stretch when the stack comes apart.
+  const F = FRONT + 0.3;
+  const LINES = [
+    { color: '#1f8fe0', pts: [['solvents', -1.3, 2.5, 0.35], ['solvents', -1.3, 2.95, 0.35], ['solvents', -2.3, 2.95, 1.7], ['solvents', -2.45, 0.6, F], ['pump', -2.2, 0.2, F], ['pump', -2.2, 0.2, Zf]] },
+    { color: '#e8a020', pts: [['solvents', 1.3, 2.5, 0.35], ['solvents', 1.3, 3.15, 0.35], ['solvents', -2.05, 3.15, 1.9], ['solvents', -2.2, 0.6, F + 0.16], ['pump', -1.98, -0.24, F + 0.16], ['pump', -2.0, -0.24, Zf]] },
+    { color: '#1fa7a0', pts: [['pump', 1.9, 0.3, Zf + 0.1], ['pump', 1.9, -0.3, F], ['sampler', 1.95, 0.7, F], ['sampler', port(5)[0], port(5)[1] + 0.2, F], ['sampler', ...port(5), Zf + 0.18]] },
+    { color: '#1fa7a0', pts: [['sampler', ...port(4), Zf + 0.18], ['sampler', port(4)[0], port(4)[1] - 0.12, F], ['sampler', -2.4, -0.88, F], ['oven', -2.4, 0.5, F], ['oven', -2.38, 0.05, Zf + 0.2], ['oven', -2.1, 0.05, Zf]] },
+    { color: '#1fa7a0', pts: [['oven', 1.6, 0.05, Zf], ['oven', 1.95, 0.05, Zf + 0.2], ['oven', 1.98, -0.3, F], ['detector', 1.1, 0.85, F], ['detector', -0.3, 0.8, F], ['detector', -0.3, -0.42, F - 0.2], ['detector', -0.3, -0.42, Zf]] },
+    { color: '#8b8f4a', pts: [['detector', 0.3, 0.42, Zf], ['detector', 0.36, 0.5, F], ['detector', 2.6, 0.5, F], [null, 3.3, 2.0, 1.9], [null, 4.35, 3.1, 0.9], [null, 4.35, 2.5, 0.9]] },
+  ];
+  const at = (q) => new THREE.Vector3(q[1], q[2] + (q[0] ? groups[q[0]].position.y : 0), q[3]);
+  const lines = LINES.map((l) => { const t = tubing(l.pts.map(at), { r: 0.05, color: l.color, bend: 0.4 }); scene.add(t.mesh); return { ...t, pts: l.pts }; });
+  function settle() {
+    for (const [id, s] of Object.entries(STACK)) groups[id].position.y = s.y + explodeT * s.apart * GAP;
+    for (const l of lines) l.reroute(l.pts.map(at));
+  }
+
+  // ---- Picking
+  const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(), canvas = lab.renderer.domElement;
   let downAt = null;
-  let hoveredPart = null;
-  let selected = null;
-
+  const roots = Object.values(groups);
   function hitPart(e) {
-    const r = renderer.domElement.getBoundingClientRect();
+    const r = canvas.getBoundingClientRect();
     mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-    ray.setFromCamera(mouse, camera);
-    const hit = ray.intersectObjects(meshes, false).find((h) => h.object.userData.part);
-    return hit ? hit.object.userData.part : null;
+    ray.setFromCamera(mouse, lab.camera);
+    for (let o = ray.intersectObjects(roots, true)[0]?.object; o; o = o.parent) if (o.userData.part) return PARTS.find((q) => q.id === o.userData.part);
+    return null;
   }
-
-  renderer.domElement.addEventListener('pointermove', (e) => {
-    const p = hitPart(e);
-    hoveredPart = p;
-    renderer.domElement.style.cursor = p ? 'pointer' : 'grab';
+  let hoverAt = 0;
+  canvas.addEventListener('pointermove', (e) => {
+    if (e.buttons || performance.now() - hoverAt < 60) return;
+    hoverAt = performance.now();
+    canvas.style.cursor = hitPart(e) ? 'pointer' : 'grab';
   });
-  renderer.domElement.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY]; });
-  renderer.domElement.addEventListener('pointerup', (e) => {
-    if (downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
+  canvas.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY]; });
+  canvas.addEventListener('pointerup', (e) => {
+    if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
     const p = hitPart(e);
     if (p) select(p);
   });
 
-  function select(part) {
-    selected = part;
+  const markView = (name) => { for (const b of el.querySelectorAll('[data-cam]')) b.classList.toggle('on', b.dataset.cam === name); };
+  function goTo(name) {
+    lab.setView(exploded && name === 'whole' ? 'apart' : exploded && name === 'front' ? 'frontApart' : name);
+    markView(name);
+  }
+  function select(part, zoom = true) {
     for (const b of partPills.querySelectorAll('button')) b.classList.toggle('on', b.dataset.part === part.id);
-    for (const q of PARTS) q.outline.visible = q === part;
-    // Lean toward the part, but keep the whole stack in view.
-    camGoalPos.copy(camera.position);
-    camGoalTgt.set(0, 3.3 + (part.group.position.y - 3.3) * 0.2, 0);
-    camLerping = true;
+    for (const [id, r] of Object.entries(rings)) r.visible = id === part.id;
+    if (zoom) goTo(part.id);
+    nameParts();
     info.innerHTML = `<h3>${part.name}</h3>
       <div class="label">What it does</div><p>${part.what}</p>
       <div class="label">Why it matters</div><p>${part.why}</p>
@@ -304,74 +362,77 @@ export function mount(el) {
       ${part.id === 'detector' ? `<div class="btn-row" style="margin-top:12px"><a href="#flowcell" class="btn primary">Explore 3D UV Flow Cell &amp; Beer–Lambert →</a></div>` : ''}`;
   }
 
+  // Names: the modules from afar, the working parts up close.
+  const spot = (id, x, y, z = Zf + 0.2) => () => new THREE.Vector3(x, y + groups[id === 'column' ? 'oven' : id].position.y, z);
+  const INSIDE = {
+    solvents: [['Bottle A: water + buffer', -1.3, 1, 1.2, 'left'], ['Sinker filter', -1.3, 0.25, 0.5, 'left'], ['Bottle B: organic', 1.3, 0.9, 1.2, 'right'], ['Line to the degasser', -2.35, 1.5, 2.1, 'left']],
+    pump: [['Degasser', -1.9, 0.3, Zf + 0.2, 'left'], ['Blending valve', -0.78, 0.02, Zf + 0.1, 'left'], ['Piston', 0.4, 0, Zf, 'right'], ['Check valve ball', 1.16, -0.29, Zf + 0.2, 'right'], ['Purge valve', 1.9, 0.42, Zf + 0.2, 'right']],
+    sampler: [['Sample vials', -1.6, -0.2, Zf + 0.2, 'left'], ['Needle', 0, 0, 0, 'left', () => needle.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.45, Zf + 0.15))], ['Needle seat', 0.72, -0.3, Zf + 0.2, 'left'], ['Sample loop', 1.75, 0.5, Zf + 0.3, 'right'], ['Injection valve', 1.6, -0.28, Zf + 0.1, 'right']],
+    oven: [['Heated block', -1.6, 0.55, 1, 'left'], ['Column', -0.8, 0.05, Zf + 0.17, 'left'], ['Temperature', -1.4, -0.66, Zf + 0.12, 'left']],
+    column: [['Inlet end', -1.65, 0.05, Zf + 0.2, 'left'], ['Steel tube, packed inside', 0.6, 0.15, Zf + 0.1, 'right'], ['Outlet, to the detector', 1.4, 0.05, Zf + 0.1, 'right']],
+    detector: [['UV lamp', -1.88, 0, Zf + 0.1, 'left'], ['Lens', -1.02, 0.15, Zf, 'left'], ['Flow cell, cut open', 0.1, 0, Zf, 'right'], ['Light sensor', 1.45, 0.1, Zf + 0.25, 'right']],
+  };
+  const SIDES = { solvents: ['left', 2.2, 1.2, 0.35], pump: ['left', -2.45, 0.4, FRONT], sampler: ['left', -2.5, 0.4, FRONT], oven: ['left', -2.5, 0.6, FRONT], column: ['right', 1.1, 0.05, Zf + 0.2], detector: ['left', -2.5, 0.3, FRONT] };
+  function nameParts() {
+    const v = lab.view;
+    if (INSIDE[v]) { lab.labels.set(INSIDE[v].map(([text, x, y, z, side, f]) => ({ text, side, at: f || spot(v, x, y, z) }))); return; }
+    lab.labels.set([...PARTS.map((q) => ({ text: q.name, side: SIDES[q.id][0], at: spot(q.id, q.id === 'solvents' ? -2.1 : SIDES[q.id][1], SIDES[q.id][2], SIDES[q.id][3]), onClick: () => select(q) })),
+      { text: 'Waste', side: 'right', at: new THREE.Vector3(4.9, 1.2, 1.4) }]);
+  }
+
   partPills.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-part]'); if (!b) return;
     const pt = PARTS.find((x) => x.id === b.dataset.part);
     if (pt) select(pt);
   });
 
-  let exploded = false, explodeT = 0, flowPaused = false;
   el.querySelector('#explode').addEventListener('click', (e) => {
     exploded = !exploded;
     e.target.classList.toggle('on', exploded);
-    e.target.textContent = exploded ? 'Assemble stack' : 'Pull stack apart';
-    if (exploded) { camGoalPos.set(12, 8, 21); camGoalTgt.set(0, 5, 0); fitWidth(camera, camGoalPos, camGoalTgt, 5.6); } else home();
-    camLerping = true;
+    e.target.textContent = exploded ? 'Put it together' : 'Pull stack apart';
+    goTo('whole'); nameParts();
   });
-  el.querySelector('#front').addEventListener('click', frontView);
+  el.querySelector('.stage-bar').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.cam) { goTo(b.dataset.cam); nameParts(); }
+    if (b.id === 'names') { lab.labels.show(!lab.labels.shown); b.classList.toggle('on', lab.labels.shown); }
+  });
   el.querySelector('#pauseFlow').addEventListener('click', (e) => {
     flowPaused = !flowPaused;
     e.target.classList.toggle('on', flowPaused);
     e.target.textContent = flowPaused ? 'Resume flow' : 'Pause flow';
   });
 
-  function resize() { const w = stage.clientWidth, h = stage.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); }
-  window.addEventListener('resize', resize);
+  const smooth = (q) => { const x = Math.min(1, Math.max(0, q)); return x * x * (3 - 2 * x); };
+  let t = 0;
+  lab.onFrame((dt) => {
+    const goal = exploded ? 1 : 0;
+    if (Math.abs(goal - explodeT) > 1e-4) {
+      explodeT = lab.still ? goal : explodeT + (goal - explodeT) * (1 - Math.exp(-dt * 5));
+      if (Math.abs(goal - explodeT) < 0.002) explodeT = goal;
+      settle();
+    }
+    if (flowPaused) return;
+    t += dt;
+    // A then B takes its turn at the blending valve; after that the blend moves at one speed.
+    for (const l of lines) l.tick(dt * 0.7);
+    for (const h of heads) {
+      const a = t * 2.4 + h.phase, drawing = Math.cos(a) > 0; // piston pulling back fills the head
+      h.piston.position.x = 0.27 + Math.sin(a) * 0.15;
+      h.balls[0].position.y += ((drawing ? -0.255 : -0.32) - h.balls[0].position.y) * 0.3; // the ball lifts to let liquid through
+      h.balls[1].position.y += ((drawing ? 0.255 : 0.32) - h.balls[1].position.y) * 0.3;
+    }
+    // Needle: over the vial, down, up, across to the seat, down, up.
+    const c = (t / 7) % 1, vial = -2.05 + (Math.floor(t / 7) % 6) * 0.42;
+    const over = smooth((c - 0.4) / 0.14) - smooth((c - 0.86) / 0.14);
+    arm.position.x = vial + (SEAT[0] - vial) * over;
+    needle.position.y = -0.3 * (smooth((c - 0.06) / 0.08) - smooth((c - 0.3) / 0.08)) - 0.17 * (smooth((c - 0.56) / 0.06) - smooth((c - 0.78) / 0.06));
+    const flick = 1 + Math.sin(t * 23) * 0.02;
+    glow.scale.setScalar(flick); bulb.scale.setScalar(flick);
+  });
 
-  let raf = 0, t = 0;
-  const o = new THREE.Object3D();
-  function loop() {
-    raf = requestAnimationFrame(loop);
-    if (!flowPaused) t += 0.0028;
-    explodeT += ((exploded ? 1 : 0) - explodeT) * 0.08;
-    const order = ['pump', 'sampler', 'oven', 'detector', 'solvents'];
-    for (const part of PARTS) {
-      const idx = order.indexOf(part.inside || part.id);
-      part.group.position.y = part.group.userData.baseY + explodeT * idx * 0.9;
-    }
-    // Animate pump pistons, autosampler needle & UV beam.
-    for (const pi of pistons) {
-      pi.rod.position.x = pi.baseX + Math.sin(t * 28 + pi.phase) * 0.16;
-    }
-    if (needle) {
-      const cyc = (t * 2.4) % 1;
-      needle.position.y = 0.28 - (cyc < 0.25 ? Math.sin((cyc / 0.25) * Math.PI) * 0.18 : 0);
-    }
-    if (uvBeam) uvBeam.material.opacity = 0.55 + Math.sin(t * 18) * 0.22;
-    if (uvHalo) uvHalo.material.opacity = 0.5 + Math.sin(t * 18) * 0.2;
-
-    for (const ln of lines) {
-      ln.tube.visible = ln.dots.visible = explodeT < 0.05;
-      for (let i = 0; i < ln.n; i++) {
-        o.position.copy(ln.curve.getPointAt((t * 34 / ln.length + i / ln.n) % 1)); o.updateMatrix(); ln.dots.setMatrixAt(i, o.matrix);
-      }
-      ln.dots.instanceMatrix.needsUpdate = true;
-    }
-
-    if (camLerping) {
-      camera.position.lerp(camGoalPos, 0.07);
-      controls.target.lerp(camGoalTgt, 0.07);
-      if (camera.position.distanceTo(camGoalPos) < 0.08 && controls.target.distanceTo(camGoalTgt) < 0.08) camLerping = false;
-    }
-    controls.update();
-    renderer.render(scene, camera);
-  }
-
-  resize();
-  select(PARTS.find((x) => x.id === 'pump'));
-  camLerping = false;
-  home(); camera.position.copy(camGoalPos); controls.target.copy(camGoalTgt);
+  settle(); lab.start(); select(PARTS.find((x) => x.id === 'pump'), false); nameParts();
+  el.querySelector('#names').classList.toggle('on', lab.labels.shown);
   mountQuiz(el, 'instrument');
-  raf = requestAnimationFrame(loop);
-  return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', resize); disposeEnv(); controls.dispose(); renderer.dispose(); };
+  return () => lab.dispose();
 }

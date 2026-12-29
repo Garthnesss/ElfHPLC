@@ -114,8 +114,8 @@ export function mount(el) {
     fault: {
       noise: 5,
       ghostPeaks: [
-        { tR: 4.9, sigma: 0.08, height: 13 },
-        { tR: 13.7, sigma: 0.14, height: 8 },
+        { tR: 6.7, sigma: 0.08, height: 13 },
+        { tR: 11.3, sigma: 0.14, height: 8 },
       ],
     },
   });
@@ -144,7 +144,7 @@ export function mount(el) {
 
     <div class="panel" style="margin-top:16px">
       <h2>Live Integration Events Playground</h2>
-      <p class="hint">This chromatogram has 5 real peaks plus baseline noise and 2 small, wide impurity peaks (near 4.9 and 13.7 min). Teal peaks go into the report; grey marks were found but rejected.</p>
+      <p class="hint">This chromatogram has 5 real peaks plus baseline noise and 2 small, wide impurity peaks (near 6.7 and 11.3 min). Teal peaks go into the report; grey marks were found but rejected.</p>
       <div class="why" id="integWhy" aria-live="polite"></div>
       <div class="grid lab" style="margin-top:12px">
         <div class="controls">
@@ -232,13 +232,13 @@ export function mount(el) {
     if (extra > 0) return `<b>Why:</b> ${extra} piece${extra > 1 ? 's' : ''} of baseline noise went into the report. The slope setting is low enough that ordinary wiggles count as peaks, and the reject limits are too low to throw them out.`;
     if (real < 5) return `<b>Why:</b> ${5 - real} real peak${real < 4 ? 's are' : ' is'} missing from the report, because the reject limits are higher than ${real < 4 ? 'they are' : 'it is'}. That is why a reject limit must stay below your smallest standard.`;
     const noise = rejected > 6 ? ` At ${slopeSens} mAU/min ordinary wiggles trigger it too: ${rejected} extra bumps were found, and only the reject limits keep them out.` : '';
-    if (blips === 2) return `<b>Why:</b> all 5 real peaks and both impurities are in the report. The one at 13.7 min rises so gently that only a low slope setting catches it.${noise}`;
-    const wideSeen = found.some((q) => Math.abs(q.tR - 13.7) < 0.25);
+    if (blips === 2) return `<b>Why:</b> all 5 real peaks and both impurities are in the report. The one at 11.3 min rises so gently that only a low slope setting catches it.${noise}`;
+    const wideSeen = found.some((q) => Math.abs(q.tR - 11.3) < 0.25);
     const wide = slopeSens <= 15 ? 'is chopped into small pieces by the noise, because the integrator reacts to every wiggle'
       : !wideSeen ? `rises too gently to trigger ${slopeSens} mAU/min`
       : slopeSens > 30 ? `rises so gently that at ${slopeSens} mAU/min only its steepest part counts, which falls below the reject limits`
       : 'was found, but is below the reject limits';
-    if (has(4.9)) return `<b>Why:</b> all 5 real peaks and the impurity at 4.9 min are in the report. The wider one at 13.7 min ${wide}.${noise}`;
+    if (has(6.7)) return `<b>Why:</b> all 5 real peaks and the impurity at 6.7 min are in the report. The wider one at 11.3 min ${wide}.${noise}`;
     return `<b>Why:</b> only the 5 real peaks are in the report. The two impurities ${slopeSens > 75 ? `rise too gently for ${slopeSens} mAU/min` : 'are below the reject limits'}. That is fine if you do not care about them, and a problem if you are testing purity.${noise}`;
   }
 

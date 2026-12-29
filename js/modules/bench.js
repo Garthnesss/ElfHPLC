@@ -10,7 +10,7 @@ const HABITS = [
     badTitle: 'Skipped it: 50 µL dissolved in 100% organic (ACN)',
     why: '<b>Why match the sample solvent?</b> In a 35% ACN run, injecting a sample dissolved in 100% ACN creates a tiny slug of ultra-strong solvent at the head of the column. Weakly retained early peaks (like acetaminophen) get blasted forward in the middle of that slug, splitting or fronting before the solvent mixes. The bigger the injection, the worse it gets. Late-eluting peaks still refocus onto the C18.',
     math: 'If the injection plug volume V<sub>inj</sub> is strong enough that k<sub>sample</sub> ≪ k<sub>mobile</sub>, the front of the band outruns the tail by Δt ≈ V<sub>inj</sub> / F before dilution.',
-    base: { ...DEFAULTS, mode: 'isocratic', pctB: 35, runTime: 16, injVol: 50 },
+    base: { ...DEFAULTS, mode: 'isocratic', pctB: 35, runTime: 20, injVol: 50 },
     badFault: { fronting: 1.6, earlyOnly: true, split: { offset: -0.13, ratio: 0.48, earlyOnly: true } },
   },
   {
