@@ -1,5 +1,5 @@
 import { DEFAULTS, simulate, signalAt } from '../chem.js';
-import { setupCanvas } from '../plot.js';
+import { setupCanvas, drawPeakLabels } from '../plot.js';
 import { syncRangeFill } from '../ui.js';
 
 const ART = {
@@ -75,11 +75,11 @@ const MODULES = [
   { n: 2, art: 'col', accent: '#0d9488', href: '#column', title: 'Inside the column', q: 'Why do smaller particles give sharper peaks but higher pressure?', tag: '3D bead + quiz' },
   { n: '3–4', art: 'sim', accent: '#2563eb', href: '#simulator', title: 'Chromatogram lab', q: 'Why does more organic make everything elute sooner? What do k, N and resolution measure?', tag: 'Simulator + challenges' },
   { n: 5, art: 'inst', accent: '#7c3aed', href: '#instrument', title: 'The instrument, part by part', q: 'Why degas? Why a column oven? Why a specific wavelength?', tag: '3D stack + quiz' },
+  { n: '5B', art: 'flow', accent: '#a855f7', href: '#flowcell', title: '3D UV Flow Cell', q: 'How do molecules dim the UV beam to create an absorbance peak?', tag: '3D Beer–Lambert lab' },
   { n: 6, art: 'cal', accent: '#10b981', href: '#calibration', title: 'From peak to number', q: 'Why does peak area track concentration, and why run standards?', tag: 'Calibration + integration' },
-  { n: 7, art: 'bench', accent: '#059669', href: '#bench', title: 'The why behind bench habits', q: 'Why filter, why match the sample solvent, why does pipetting error matter?', tag: 'Side-by-side lab' },
+  { n: 7, art: 'bench', accent: '#059669', href: '#bench', title: 'The why behind bench habits', q: 'Why filter, why degas, why match the sample solvent, why equilibrate?', tag: 'Side-by-side lab' },
   { n: 8, art: 'ts', accent: '#ea580c', href: '#troubleshooting', title: 'Troubleshooting', q: 'What causes high pressure, tailing, ghost peaks and drifting retention?', tag: '14 diagnostic cards' },
   { n: 9, art: 'chem', accent: '#6366f1', href: '#chemstation', title: 'Connecting it to ChemStation', q: 'What does each method and integration setting change physically?', tag: 'Method map + integrator' },
-  { n: '5B', art: 'flow', accent: '#a855f7', href: '#flowcell', title: '3D UV Flow Cell', q: 'How do molecules dim the UV beam to create an absorbance peak?', tag: '3D Beer–Lambert lab' },
 ];
 
 export function mount(el) {
@@ -90,8 +90,8 @@ export function mount(el) {
         <h1>Learn <em>why</em> HPLC works, not just which buttons to click.</h1>
         <p class="lead">You already know how to run a sample. Explore live 3D columns, porous C18 beads, an interactive chromatogram simulator, a clickable instrument stack, and 14 troubleshooting scenarios — all driven by one shared chemistry model.</p>
         <div class="hero-actions">
-          <a href="#simulator" class="btn primary">Open Chromatogram Lab →</a>
-          <a href="#separation" class="btn ghost-dark">Start at Module 1</a>
+          <a href="#separation" class="btn primary">Start at Module 1 →</a>
+          <a href="#simulator" class="btn ghost-dark">Open Chromatogram Lab</a>
           <a href="#troubleshooting" class="btn ghost-dark">Practice Troubleshooting</a>
         </div>
       </div>
@@ -181,9 +181,10 @@ export function mount(el) {
     ctx.lineWidth = 1;
     for (let t = 0; t <= T; t += 4) {
       ctx.beginPath(); ctx.moveTo(X(t), padT); ctx.lineTo(X(t), h - padB); ctx.stroke();
-      ctx.fillStyle = 'rgba(148, 163, 184, 0.55)';
+      ctx.fillStyle = 'rgba(203, 213, 225, 0.9)';
       ctx.font = '10px system-ui'; ctx.textAlign = 'center';
-      ctx.fillText(t + 'm', X(t), h - 5);
+      ctx.textAlign = t === 0 ? 'left' : t === T ? 'right' : 'center';
+      ctx.fillText(t ? `${t} min` : '0', X(t), h - 5);
     }
 
     // Always-visible translucent colored fills under all eluted peaks so hero is always rich!
@@ -236,13 +237,10 @@ export function mount(el) {
     }
 
     // Peak labels
-    ctx.font = '600 10px system-ui'; ctx.textAlign = 'center';
-    for (const pk of sim.peaks) {
-      if (!pk.eluted) continue;
-      ctx.fillStyle = '#e2e8f0';
-      const lx = Math.min(w - 28, Math.max(28, X(pk.tR)));
-      ctx.fillText(pk.compound.name, lx, Math.max(padT + 8, Y(signalAt(sim, pk.tR)) - 7));
-    }
+    ctx.font = '600 10px system-ui';
+    drawPeakLabels(ctx, sim.peaks.filter((pk) => pk.eluted).map((pk) => ({
+      text: pk.compound.name, x: X(pk.tR), y: Y(signalAt(sim, pk.tR)), color: '#e2e8f0',
+    })), { left: 4, right: w - 4, top: padT - 6, bg: '#070b16' });
   }
 
   raf = requestAnimationFrame(draw);

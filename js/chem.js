@@ -5,17 +5,24 @@
 export const COMPOUNDS = [
   // logkw: log k in 100% water; S: how fast log k falls as organic rises.
   // type/pKa: acids lose retention when they ionize (pH above pKa).
-  // lambdaMax (nm) and eps (relative absorbance) drive the UV detector.
-  { id: 'acet', name: 'Acetaminophen', color: '#e4572e', logkw: 1.45, S: 3.2, type: 'neutral', lambdaMax: 245, eps: 1.0, conc: 1.0 },
-  { id: 'caff', name: 'Caffeine', color: '#2a9d8f', logkw: 1.95, S: 3.4, type: 'neutral', lambdaMax: 273, eps: 0.9, conc: 1.0 },
-  { id: 'asp', name: 'Aspirin', color: '#f3a712', logkw: 2.55, S: 3.6, type: 'acid', pKa: 3.5, lambdaMax: 228, eps: 0.8, conc: 1.0 },
-  { id: 'mpb', name: 'Methylparaben', color: '#669bbc', logkw: 2.62, S: 3.62, type: 'neutral', lambdaMax: 256, eps: 1.1, conc: 0.8 },
-  { id: 'ibu', name: 'Ibuprofen', color: '#7b2d8b', logkw: 4.3, S: 4.6, type: 'acid', pKa: 4.4, lambdaMax: 222, eps: 0.6, conc: 1.2 },
+  // lambdaMax (nm) and eps (relative absorbance) drive the UV detector. lambdaMax is the main band a
+  // method usually uses; lowUV is how much stronger the compound absorbs in the far UV (~200 nm).
+  // ink / inkDark are readable text versions of color on light and dark plots.
+  { id: 'acet', name: 'Acetaminophen', color: '#e4572e', logkw: 1.45, S: 3.2, type: 'neutral', lambdaMax: 245, eps: 1.0, lowUV: 1.8, ink: '#b83a17', inkDark: '#f58a6b', conc: 1.0 },
+  { id: 'caff', name: 'Caffeine', color: '#2a9d8f', logkw: 1.95, S: 3.4, type: 'neutral', lambdaMax: 273, eps: 0.9, lowUV: 3.0, ink: '#1b7469', inkDark: '#4fc3b5', conc: 1.0 },
+  { id: 'asp', name: 'Aspirin', color: '#f3a712', logkw: 2.55, S: 3.6, type: 'acid', pKa: 3.5, lambdaMax: 228, eps: 0.8, lowUV: 2.5, ink: '#8f5f00', inkDark: '#f3a712', conc: 1.0 },
+  { id: 'mpb', name: 'Methylparaben', color: '#669bbc', logkw: 2.62, S: 3.62, type: 'neutral', lambdaMax: 256, eps: 1.1, lowUV: 1.2, ink: '#2f6690', inkDark: '#8fbbd6', conc: 0.8 },
+  { id: 'ibu', name: 'Ibuprofen', color: '#7b2d8b', logkw: 4.3, S: 4.6, type: 'acid', pKa: 4.4, lambdaMax: 222, eps: 0.6, lowUV: 3.0, ink: '#7b2d8b', inkDark: '#d29ade', conc: 1.2 },
 ];
 
+// A basic drug used by the tailing card. It is not in the standard five-compound mix. logkw is set so
+// that it comes out alone, between caffeine and methylparaben, where its tail is easy to see.
+export const BASE_COMPOUND = { id: 'ami', name: 'Amitriptyline', color: '#db2777', logkw: 4.0, S: 4.6, type: 'base', pKa: 9.4, lambdaMax: 239, eps: 0.9, lowUV: 2.0, ink: '#a21158', inkDark: '#f28ab9', conc: 1.0 };
+
+// uvCutoff: wavelength where 1 cm of the pure solvent absorbs 1 AU. uvDecay: log10 drop per nm above it.
 export const SOLVENTS = {
-  ACN: { name: 'Acetonitrile', strength: 1.0, uvCutoff: 190, viscBump: 1.0, viscPure: 0.34 },
-  MeOH: { name: 'Methanol', strength: 0.8, uvCutoff: 205, viscBump: 3.0, viscPure: 0.55 },
+  ACN: { name: 'Acetonitrile', strength: 1.0, uvCutoff: 190, uvDecay: 0.12, viscBump: 1.0, viscPure: 0.34 },
+  MeOH: { name: 'Methanol', strength: 0.8, uvCutoff: 205, uvDecay: 0.04, viscBump: 3.0, viscPure: 0.55 },
 };
 
 export const DEFAULTS = {
@@ -55,6 +62,30 @@ export function fractionNeutral(c, pH) {
   if (c.type === 'acid') return 1 / (1 + Math.pow(10, pH - c.pKa));
   if (c.type === 'base') return 1 / (1 + Math.pow(10, c.pKa - pH));
   return 1;
+}
+
+// How strongly a compound absorbs at a wavelength, relative to eps at its main band.
+// Below ~210 nm nearly every ring or double bond absorbs, so the signal rises again.
+export function absorptivity(c, lambda) {
+  const raw = (l) => {
+    const main = Math.exp(-Math.pow(l - c.lambdaMax, 2) / (2 * 28 * 28));
+    const farUV = c.lowUV * Math.exp(-Math.pow(Math.max(0, l - 197), 2) / (2 * 7 * 7));
+    return 0.96 * main + 0.04 + farUV;
+  };
+  return c.eps * raw(lambda) / raw(c.lambdaMax);
+}
+
+// Where a pressure sits against real pumps. Limits: ~400 bar HPLC, ~600 bar, ~1,300 bar UHPLC.
+export function pressureStatus(bar) {
+  if (bar <= 400) return { level: 'ok', label: 'normal HPLC range' };
+  if (bar <= 1300) return { level: 'bad', label: bar <= 600 ? 'over a 400 bar pump' : 'needs a UHPLC system' };
+  return { level: 'over', label: 'beyond any instrument' };
+}
+
+// Worst resolution among the peaks that came out, plus how many never did.
+export function worstResolution(sim) {
+  const rs = sim.sorted.filter((s, i) => s.eluted && s.rsNext != null && sim.sorted[i + 1]?.eluted).map((s) => s.rsNext);
+  return { rs: rs.length ? Math.min(...rs) : Infinity, missing: sim.peaks.filter((q) => !q.eluted).length };
 }
 
 // Retention factor k at organic fraction phi (0..1).
@@ -119,7 +150,11 @@ export function simulate(p) {
   const sigmaInj = injTime / Math.sqrt(12);
   const broaden = fault && fault.broadening ? fault.broadening : 1;
 
-  const peaks = COMPOUNDS.map((c) => {
+  // Wide tubing after the column smears every peak by the same volume. (Before the column, a gradient
+  // squeezes the band narrow again at the column head.)
+  const sigmaPost = fault && fault.postColumnVol ? fault.postColumnVol / 1000 / p.flow : 0; // min
+
+  const peaks = (p.compounds || COMPOUNDS).map((c) => {
     let tR, kElute;
     if (p.mode === 'isocratic') {
       kElute = retentionFactor(c, p.pctB / 100, p);
@@ -139,9 +174,10 @@ export function simulate(p) {
       kElute = retentionFactor(c, phiProgram(p, t - geo.t0), p);
     }
     const sigmaCol = geo.t0 * (1 + kElute) / Math.sqrt(N);
-    const sigma = Math.sqrt(sigmaCol * sigmaCol + sigmaInj * sigmaInj) * broaden;
-    const absorb = c.eps * Math.exp(-Math.pow(p.lambda - c.lambdaMax, 2) / (2 * 28 * 28)) + 0.04 * c.eps;
-    const area = c.conc * absorb * p.injVol * 60; // mAU·s-ish
+    const sigma = Math.sqrt(sigmaCol * sigmaCol + sigmaInj * sigmaInj + sigmaPost * sigmaPost) * broaden;
+    const absorb = absorptivity(c, p.lambda);
+    // The detector sees concentration, not mass: at half the flow a band sits in the cell twice as long.
+    const area = c.conc * absorb * p.injVol * 60 / p.flow; // mAU·s
     const height = area / (sigma * 60 * Math.sqrt(2 * Math.PI));
     const kApparent = (tR - geo.t0) / geo.t0;
     return {
@@ -167,12 +203,17 @@ function sampleRange(a, b, n) {
   return out;
 }
 
-// Baseline from the solvent itself absorbing UV light near its cutoff wavelength.
+// Absorbance (mAU) of the pure organic solvent in a 1 cm cell.
+export function solventAbsorbance(solventKey, lambda) {
+  const s = SOLVENTS[solventKey];
+  return Math.min(2500, 1000 * Math.pow(10, -(lambda - s.uvCutoff) * s.uvDecay));
+}
+
+// Baseline from the solvent itself absorbing UV light. The detector auto-zeros at injection,
+// so only the change in % organic since then shows up.
 export function solventBaseline(p, t) {
-  const s = SOLVENTS[p.solvent];
-  const phi = phiProgram(p, t - columnGeometry(p).t0);
-  const over = Math.max(0, 1 - (p.lambda - s.uvCutoff) / 30);
-  return phi * over * 60; // mAU
+  const t0 = columnGeometry(p).t0;
+  return (phiProgram(p, t - t0) - phiProgram(p, 0)) * solventAbsorbance(p.solvent, p.lambda);
 }
 
 function peakShape(t, tR, sigma, height, tail = 0, front = 0) {
@@ -224,7 +265,7 @@ export function signalAt(sim, t, noise = 0) {
     const firstId = sim.sorted[0]?.compound.id;
     for (const pk of sim.peaks) {
       const isEarly = pk.compound.id === firstId || pk.tR < sim.geo.t0 * 2.2;
-      const tail = f && f.tailing && (!f.tailingFilter || (f.tailingFilter === 'acids' && pk.compound.type === 'acid')) ? f.tailing : 0;
+      const tail = f && f.tailing && (!f.tailingFilter || f.tailingFilter === pk.compound.type) ? f.tailing : 0;
       const front = f && f.fronting && (!f.earlyOnly || isEarly) ? f.fronting : 0;
       if (f && f.split && (!f.split.earlyOnly || isEarly)) {
         const { offset, ratio } = f.split;

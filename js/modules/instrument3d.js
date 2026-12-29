@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
-import { applyStudioEnv, makeGlowSprite } from '../scene-env.js';
+import { applyStudioEnv, makeGlowSprite, makeLabel as label, fitWidth } from '../scene-env.js';
 import { mountQuiz } from '../quiz-ui.js';
 
 // Original generic modular HPLC stack, top to bottom. No vendor trade dress.
@@ -15,7 +15,7 @@ const PARTS = [
   {
     id: 'detector', name: 'UV detector', y: 4.5, h: 1.05, color: 0xa78bfa,
     what: 'Shines UV light through a tiny flow cell (~10 µL) and measures how much light the eluting band absorbs. A diode-array detector (DAD) captures every wavelength at once.',
-    why: 'Absorbance follows Beer–Lambert (A = ε · path · concentration), so peak area tracks concentration. Each compound absorbs strongest at its own wavelength.',
+    why: 'Absorbance follows Beer–Lambert (A = ε · path · concentration), so peak area tracks concentration. Each compound has its own absorption bands, so the wavelength decides which ones you see well.',
     chem: 'Signal wavelength, bandwidth, reference wavelength, and peak width / data rate.',
     wrong: 'Air bubbles in the flow cell cause razor-thin spikes. An aging lamp creates fuzzy baseline noise. Working near a solvent’s UV cutoff makes the baseline climb during gradients.',
   },
@@ -45,24 +45,28 @@ const PARTS = [
     what: 'A stainless-steel tube packed with porous C18-coated silica beads where molecules actually separate.',
     why: 'Each compound spends a different fraction of time stuck to the C18 chains (retention factor k), so they travel at different average speeds.',
     chem: 'Column description and serial tracking; flow, gradient and temperature are set in the method.',
-    wrong: 'An inlet void splits every peak; a plugged frit raises pressure; worn C18 exposes silanols that cause tailing.',
+    wrong: 'An inlet void splits every peak; a plugged frit raises pressure; worn C18 exposes silanols, which make basic compounds tail.',
   },
 ];
 
-const FLOW_PATH = [
-  [-2.0, 6.15, 0.6], [-3.65, 6.15, 0.6], [-3.65, 0.45, 0.6], [-2.65, 0.45, 0.6],
-  [-3.45, 0.45, 1.4], [-3.45, 1.8, 1.4], [-2.65, 1.8, 1.4],
-  [-3.45, 1.8, 2.0], [-3.45, 3.15, 2.0], [-1.95, 3.15, 2.0],
-  [1.95, 3.15, 2.0],
-  [3.45, 3.15, 2.0], [3.45, 4.5, 2.0], [2.65, 4.5, 2.0],
-  [3.45, 4.5, 1.0], [3.45, -0.6, 1.0], [4.65, -0.6, 1.0],
+// Tubing. Each bottle has its own line to the pump, which blends them and sends one line on.
+const TUBES = [
+  { color: 0x38bdf8, path: [[-1.25, 6.95, 0], [-1.25, 7.25, 0], [-3.65, 7.25, 0.9], [-3.65, 0.6, 0.9], [-2.5, 0.6, 0.9]] },
+  { color: 0xfbbf24, path: [[1.25, 6.95, 0], [1.25, 7.45, 0], [-3.95, 7.45, 0.4], [-3.95, 0.35, 0.4], [-2.5, 0.35, 0.4]] },
+  { color: 0x38bdf8, path: [
+    [-2.5, 0.45, 1.4], [-3.25, 0.45, 1.4], [-3.25, 1.8, 1.4], [-2.5, 1.8, 1.4],
+    [-2.5, 1.8, 1.7], [-3.25, 1.8, 2.0], [-3.25, 3.15, 2.0], [-1.95, 3.15, 2.0],
+    [1.95, 3.15, 2.0],
+    [3.45, 3.15, 2.0], [3.45, 4.5, 2.0], [2.65, 4.5, 2.0],
+    [3.45, 4.5, 1.0], [3.45, -0.6, 1.0], [4.65, -0.6, 1.0],
+  ] },
 ];
 
 export function mount(el) {
   el.innerHTML = `
     <h1>The instrument, part by part</h1>
     <p class="question">Why degas? Why a column oven? Why does the detector need a specific wavelength?</p>
-    <p class="lead">Click any module in the 3D stack (or pick one below) to inspect what it does, why it matters, where you set it in ChemStation, and how it fails. Watch the glowing blue solvent flow from bottles → pump → autosampler → column → UV detector → waste.</p>
+    <p class="lead">Click any module in the 3D stack (or pick one below) to inspect what it does, why it matters, where you set it in ChemStation, and how it fails. Watch water (blue) and organic (amber) leave their bottles, meet in the pump and travel on: bottles → pump → autosampler → column → UV detector → waste.</p>
     <div class="grid lab side">
       <div>
         <div class="stage" id="stage" style="height:540px">
@@ -99,13 +103,20 @@ export function mount(el) {
   const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
+  controls.minDistance = 5; controls.maxDistance = 40; controls.maxPolarAngle = Math.PI * 0.55;
 
   const camGoalPos = new THREE.Vector3(8.5, 5.8, 14);
   const camGoalTgt = new THREE.Vector3(0, 3.1, 0);
   let camLerping = false;
+  function home() {
+    camGoalPos.set(8.8, 6.0, 15);
+    camGoalTgt.set(0, 3.3, 0);
+    fitWidth(camera, camGoalPos, camGoalTgt, 5.6);
+  }
   function frontView() {
-    camGoalPos.set(8.5, 5.8, 14);
-    camGoalTgt.set(0, 3.1, 0);
+    camGoalPos.set(0, 4.2, 18);
+    camGoalTgt.set(0, 3.4, 0);
+    fitWidth(camera, camGoalPos, camGoalTgt, 5.6);
     camLerping = true;
   }
   camera.position.copy(camGoalPos);
@@ -123,7 +134,7 @@ export function mount(el) {
   const stack = new THREE.Group(); scene.add(stack);
   const meshes = [];
   const chassisMat = () => new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.12 });
-  const darkBayMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5, metalness: 0.3 });
+  const darkBayMat = () => new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5, metalness: 0.3 });
   const steelMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.85, roughness: 0.22 });
 
   const pistons = [];
@@ -152,7 +163,7 @@ export function mount(el) {
         cap.position.set(x, 0.78, 0); g.add(cap);
         const dip = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.25, 8), new THREE.MeshStandardMaterial({ color: 0x94a3b8 }));
         dip.position.set(x, 0.12, 0); g.add(dip);
-        g.add(label(txt, x, 1.32, 0, 0.45));
+        g.add(label(txt, x * 1.25, 1.75, 0, 0.45));
         glass.userData.part = part; liquid.userData.part = part; meshes.push(glass, liquid);
       }
     } else if (part.id === 'column') {
@@ -167,7 +178,7 @@ export function mount(el) {
       const box = new THREE.Mesh(new THREE.BoxGeometry(5.1, part.h, 3.25), chassisMat()); g.add(box);
       const stripe = new THREE.Mesh(new THREE.BoxGeometry(5.12, 0.12, 3.27), new THREE.MeshStandardMaterial({ color: part.color, emissive: part.color, emissiveIntensity: 0.35, roughness: 0.3 }));
       stripe.position.y = part.h / 2 - 0.08; g.add(stripe);
-      const bay = new THREE.Mesh(new THREE.BoxGeometry(3.7, part.h * 0.58, 0.12), darkBayMat);
+      const bay = new THREE.Mesh(new THREE.BoxGeometry(3.7, part.h * 0.58, 0.12), darkBayMat());
       bay.position.set(-0.2, -0.05, 1.6); g.add(bay);
       // Status LED
       const led = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), new THREE.MeshBasicMaterial({ color: part.color }));
@@ -216,6 +227,17 @@ export function mount(el) {
       box.userData.part = part; stripe.userData.part = part; bay.userData.part = part;
       meshes.push(box, stripe, bay);
     }
+    // One clear outline marks the selected part, without recoloring anything.
+    const size = part.id === 'column' ? [4.0, 0.62, 0.62] : part.id === 'solvents' ? [5.3, 1.75, 3.45] : [5.3, part.h + 0.08, 3.45];
+    const outline = new THREE.Mesh(
+      new THREE.BoxGeometry(...size),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.1, depthWrite: false }),
+    );
+    outline.add(new THREE.LineSegments(new THREE.EdgesGeometry(outline.geometry), new THREE.LineBasicMaterial({ color: 0x7dd3fc })));
+    outline.position.set(0, part.id === 'solvents' ? 0.15 : 0, part.id === 'column' ? 2.0 : 0);
+    outline.visible = false;
+    g.add(outline);
+    part.outline = outline;
     part.group = g;
   }
 
@@ -224,18 +246,22 @@ export function mount(el) {
   scene.add(label('Waste', 4.95, -0.12, 1.0, 0.4));
 
   // Capillary tubing and glowing solvent pulses.
-  const curve = new THREE.CurvePath();
-  for (let i = 0; i < FLOW_PATH.length - 1; i++) {
-    curve.add(new THREE.LineCurve3(new THREE.Vector3(...FLOW_PATH[i]), new THREE.Vector3(...FLOW_PATH[i + 1])));
-  }
-  const tubeMesh = new THREE.Mesh(
-    new THREE.TubeGeometry(curve, 400, 0.052, 8, false),
-    new THREE.MeshStandardMaterial({ color: 0x64748b, transparent: true, opacity: 0.55 }),
-  );
-  scene.add(tubeMesh);
-  const ND = 68;
-  const dots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.075, 8, 6), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }), ND);
-  scene.add(dots);
+  const lines = TUBES.map(({ color, path }) => {
+    const curve = new THREE.CurvePath();
+    for (let i = 0; i < path.length - 1; i++) {
+      curve.add(new THREE.LineCurve3(new THREE.Vector3(...path[i]), new THREE.Vector3(...path[i + 1])));
+    }
+    const length = curve.getLength();
+    const tube = new THREE.Mesh(
+      new THREE.TubeGeometry(curve, 400, 0.052, 8, false),
+      new THREE.MeshStandardMaterial({ color: 0x64748b, transparent: true, opacity: 0.55 }),
+    );
+    const n = Math.round(length * 2.1);
+    const dots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.075, 8, 6), new THREE.MeshBasicMaterial({ color }), n);
+    dots.frustumCulled = false;
+    scene.add(tube, dots);
+    return { curve, length, tube, dots, n };
+  });
 
   const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
   let downAt = null;
@@ -265,13 +291,10 @@ export function mount(el) {
   function select(part) {
     selected = part;
     for (const b of partPills.querySelectorAll('button')) b.classList.toggle('on', b.dataset.part === part.id);
-    for (const m of meshes) {
-      if (!m.material.emissive) continue;
-      const isSel = m.userData.part === part;
-      m.material.emissive.setHex(isSel ? 0x2563eb : 0x000000);
-      m.material.emissiveIntensity = isSel ? 0.45 : 0;
-    }
-    camGoalTgt.set(0, part.group.position.y, 0.5);
+    for (const q of PARTS) q.outline.visible = q === part;
+    // Lean toward the part, but keep the whole stack in view.
+    camGoalPos.copy(camera.position);
+    camGoalTgt.set(0, 3.3 + (part.group.position.y - 3.3) * 0.2, 0);
     camLerping = true;
     info.innerHTML = `<h3>${part.name}</h3>
       <div class="label">What it does</div><p>${part.what}</p>
@@ -292,8 +315,7 @@ export function mount(el) {
     exploded = !exploded;
     e.target.classList.toggle('on', exploded);
     e.target.textContent = exploded ? 'Assemble stack' : 'Pull stack apart';
-    camGoalPos.set(exploded ? 10.5 : 8.5, exploded ? 6.8 : 5.8, exploded ? 18 : 14);
-    camGoalTgt.set(0, exploded ? 4.4 : 3.1, 0);
+    if (exploded) { camGoalPos.set(12, 8, 21); camGoalTgt.set(0, 5, 0); fitWidth(camera, camGoalPos, camGoalTgt, 5.6); } else home();
     camLerping = true;
   });
   el.querySelector('#front').addEventListener('click', frontView);
@@ -328,12 +350,13 @@ export function mount(el) {
     if (uvBeam) uvBeam.material.opacity = 0.55 + Math.sin(t * 18) * 0.22;
     if (uvHalo) uvHalo.material.opacity = 0.5 + Math.sin(t * 18) * 0.2;
 
-    tubeMesh.visible = dots.visible = explodeT < 0.05;
-    for (let i = 0; i < ND; i++) {
-      const u = (t + i / ND) % 1;
-      o.position.copy(curve.getPointAt(u)); o.updateMatrix(); dots.setMatrixAt(i, o.matrix);
+    for (const ln of lines) {
+      ln.tube.visible = ln.dots.visible = explodeT < 0.05;
+      for (let i = 0; i < ln.n; i++) {
+        o.position.copy(ln.curve.getPointAt((t * 34 / ln.length + i / ln.n) % 1)); o.updateMatrix(); ln.dots.setMatrixAt(i, o.matrix);
+      }
+      ln.dots.instanceMatrix.needsUpdate = true;
     }
-    dots.instanceMatrix.needsUpdate = true;
 
     if (camLerping) {
       camera.position.lerp(camGoalPos, 0.07);
@@ -347,23 +370,8 @@ export function mount(el) {
   resize();
   select(PARTS.find((x) => x.id === 'pump'));
   camLerping = false;
-  controls.target.set(0, 3.1, 0);
+  home(); camera.position.copy(camGoalPos); controls.target.copy(camGoalTgt);
   mountQuiz(el, 'instrument');
   raf = requestAnimationFrame(loop);
   return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', resize); disposeEnv(); controls.dispose(); renderer.dispose(); };
-}
-
-function label(text, x, y, z, size) {
-  const c = document.createElement('canvas'); c.width = 512; c.height = 96;
-  const g = c.getContext('2d');
-  g.font = '600 46px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  const w = Math.min(490, g.measureText(text).width + 44);
-  g.fillStyle = 'rgba(11, 17, 32, 0.82)';
-  g.beginPath(); g.roundRect((512 - w) / 2, 10, w, 76, 18); g.fill();
-  g.strokeStyle = 'rgba(148, 163, 184, 0.35)'; g.lineWidth = 3; g.stroke();
-  g.fillStyle = '#f8fafc'; g.fillText(text, 256, 50);
-  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false }));
-  s.position.set(x, y, z); s.scale.set(size * 5.33, size, 1); s.renderOrder = 10;
-  return s;
 }

@@ -74,8 +74,8 @@ export const QUIZZES = {
       ],
       explain: 'Pressure scales with 1/dp², so (5 / 1.8)² ≈ 7.7× higher backpressure — which is why sub-2 µm columns require UHPLC pumps.',
       checkSim: {
-        before: { ...DEFAULTS, dp: 5 },
-        after: { ...DEFAULTS, dp: 1.8 },
+        before: { ...DEFAULTS, mode: 'isocratic', pctB: 50, dp: 5 }, // same method as the page
+        after: { ...DEFAULTS, mode: 'isocratic', pctB: 50, dp: 1.8 },
         describe: (a, b) => `Pressure: ${Math.round(a.pressure)} → ${Math.round(b.pressure)} bar · Plates N: ${Math.round(a.N).toLocaleString()} → ${Math.round(b.N).toLocaleString()}`,
       },
     },
@@ -111,13 +111,13 @@ export const QUIZZES = {
     },
     {
       id: 'col5',
-      prompt: 'Doubling column length (150 mm → 300 mm) at the same flow rate gives:',
+      prompt: 'In an isocratic run, doubling column length (150 mm → 300 mm) at the same flow rate gives:',
       choices: [
         { id: 'a', label: '2× plates, 2× pressure, and ~1.4× (√2) more resolution', correct: true },
         { id: 'b', label: '2× resolution and half the pressure' },
         { id: 'c', label: '4× plates and 4× pressure' },
       ],
-      explain: 'Plates N and pressure ΔP scale linearly with length L, while resolution scales with √N (so √2 ≈ 1.41×).',
+      explain: 'Plates N and pressure ΔP scale linearly with length L, while resolution scales with √N (so √2 ≈ 1.41×). In a gradient you only get this if you make the gradient longer too.',
     },
   ],
 
@@ -232,7 +232,7 @@ export const QUIZZES = {
     },
     {
       id: 'inst4',
-      prompt: 'You see rhythmic sawtooth pressure drops every 20 seconds on the pump pressure trace. Most likely cause?',
+      prompt: 'You see rhythmic sawtooth pressure drops every several seconds, in step with the pump strokes. Most likely cause?',
       choices: [
         { id: 'a', label: 'Air bubble in a pump head or a sticky check valve', correct: true },
         { id: 'b', label: 'Wrong detector wavelength' },

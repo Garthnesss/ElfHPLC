@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { COMPOUNDS, DEFAULTS, retentionFactor } from '../chem.js';
 import { setupCanvas } from '../plot.js';
 import { syncRangeFill } from '../ui.js';
-import { applyStudioEnv, makeGlowSprite } from '../scene-env.js';
+import { applyStudioEnv, makeGlowSprite, fitWidth } from '../scene-env.js';
 import { mountQuiz } from '../quiz-ui.js';
 
 const SHOWN = ['acet', 'caff', 'asp'];
@@ -17,8 +17,8 @@ export function mount(el) {
   el.innerHTML = `
     <h1>Why separation happens</h1>
     <p class="question">Why do two compounds in the same vial come out at different times?</p>
-    <p class="lead">Every molecule rides the same flowing solvent (faint blue streaks). The difference is how often each compound grabs onto the C18 coating of the packing and stops. A larger, brighter dot means it is stuck right now.</p>
-    <div class="grid lab">
+    <p class="lead">Every molecule rides the same flowing solvent (faint blue streaks). The beads are coated with C18: oily chains, 18 carbons long. Oil and water do not mix, so the greasier a molecule is, the more it prefers the coating to the watery solvent, and the more of its time it spends stuck. A larger dot is stuck right now.</p>
+    <div class="grid lab live">
       <div class="panel controls">
         <label>% organic in the mobile phase <span class="val" id="pctv"></span></label>
         <input type="range" id="pct" min="30" max="70" step="1" value="45">
@@ -37,8 +37,8 @@ export function mount(el) {
         </div>
         <p class="hint" style="margin-top:10px">Drag to rotate · scroll or pinch to zoom.</p>
       </div>
-      <div>
-        <div class="stage" id="stage">
+      <div class="live-main">
+        <div class="stage live-first" id="stage">
           <div class="overlay" id="ov">Inlet (left) → solvent flows → UV detector cell (right)</div>
           <div class="stage-bar" id="camBar">
             <button class="stage-btn on" data-cam="overview">Overview</button>
@@ -46,7 +46,7 @@ export function mount(el) {
             <button class="stage-btn" data-cam="detector">Detector cell</button>
           </div>
         </div>
-        <div class="panel" style="margin-top:14px">
+        <div class="panel live-rest" style="margin-top:14px">
           <h3>What the UV detector sees (live chromatogram)</h3>
           <canvas class="plot" id="det" style="height:200px"></canvas>
           <div class="why" id="why"></div>
@@ -81,6 +81,7 @@ export function mount(el) {
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target.copy(camTarget);
   controls.enableDamping = true;
+  controls.minDistance = 3; controls.maxDistance = 60; controls.maxPolarAngle = Math.PI * 0.6;
   controls.addEventListener('start', () => { camLerping = false; });
 
   scene.add(new THREE.HemisphereLight(0x93c5fd, 0x0f172a, 0.75));
@@ -102,6 +103,7 @@ export function mount(el) {
     new THREE.MeshPhysicalMaterial({
       color: 0xbae6fd, transparent: true, opacity: 0.13,
       side: THREE.DoubleSide, roughness: 0.08, metalness: 0.1, clearcoat: 1,
+      depthWrite: false, // otherwise the glass hides the beads whenever it happens to draw first
     }),
   );
   shell.rotation.z = Math.PI / 2;
@@ -124,7 +126,7 @@ export function mount(el) {
   detGroup.position.x = LEN / 2 + 4.3;
   const detBody = new THREE.Mesh(
     new THREE.BoxGeometry(1.5, 1.7, 1.5),
-    new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.5, roughness: 0.35 }),
+    new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.3, roughness: 0.35, transparent: true, opacity: 0.35, depthWrite: false }),
   );
   const detMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 0.55, roughness: 0.2 });
   const detCore = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 1.76, 20), detMat);
@@ -162,6 +164,7 @@ export function mount(el) {
     const [y, z] = randDisk(RAD * 0.88);
     return { x: -LEN / 2 + Math.random() * LEN, y, z };
   });
+  streamMesh.frustumCulled = false;
   scene.add(streamMesh);
 
   // Molecules.
@@ -169,6 +172,9 @@ export function mount(el) {
     const c = COMPOUNDS.find((q) => q.id === id);
     const mat = new THREE.MeshStandardMaterial({ color: c.color, emissive: c.color, emissiveIntensity: 0.45, roughness: 0.25 });
     const mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.115, 12, 10), mat, PER);
+    // three.js caches the bounds from the injection point, so without this the molecules
+    // vanish whenever the inlet is off screen.
+    mesh.frustumCulled = false;
     scene.add(mesh);
     return { c, mat, mesh, mols: [], hist: [], k: 1, stuckTime: 0, moveTime: 0, recentExit: 0 };
   });
@@ -329,11 +335,11 @@ export function mount(el) {
       const active = spotlightId === g.c.id;
       return `<div class="legend-item clickable ${spotlightId && !active ? 'dim' : ''}" data-spot="${g.c.id}" style="display:block;border-radius:10px;padding:7px 10px;margin:6px 0;${active ? 'border-color:' + g.c.color + ';background:#fff' : ''}">
         <div><span class="swatch" style="background:${g.c.color}"></span><b>${g.c.name}</b> <span style="float:right;font-size:12px;color:#475569">k = ${g.k.toFixed(1)}</span></div>
-        <div class="hint" style="font-size:12px">Target stuck ${Math.round(frac * 100)}% · measured ${Math.round(measured * 100)}%</div>
+        <div class="hint" style="font-size:12px">Expected stuck ${Math.round(frac * 100)}% · measured ${Math.round(measured * 100)}%</div>
       </div>`;
-    }).join('');
+    }).join('') + `<p class="hint" style="margin:8px 0 0"><b>k</b> is time stuck ÷ time moving, so the stuck share is k ÷ (1 + k). A molecule that never sticks (k = 0) leaves at the <b>dead time t₀</b>, about ${(LEN / FLOW_V).toFixed(0)} s here.</p>`;
     const [a, , c] = groups;
-    el.querySelector('#why').innerHTML = `<b>Why:</b> all three ride the same solvent at the same speed while moving. ${a.c.name} is stuck only about ${Math.round(100 * a.k / (1 + a.k))}% of the time, so it reaches the detector first. ${c.c.name} is stuck about ${Math.round(100 * c.k / (1 + c.k))}% of the time, so it lags far behind. Each molecule’s stops are random, so molecules of the same compound drift apart a little: that spreading is the peak width. Raise the % organic and every molecule lets go sooner, so all of them speed up.`;
+    el.querySelector('#why').innerHTML = `<b>Why:</b> all three ride the same solvent at the same speed while moving. What differs is how greasy they are: ${a.c.name} has more water-loving groups, so water holds on to it, while ${c.c.name} would rather sit on the oily C18. ${a.c.name} is stuck only about ${Math.round(100 * a.k / (1 + a.k))}% of the time, so it reaches the detector first. ${c.c.name} is stuck about ${Math.round(100 * c.k / (1 + c.k))}% of the time, so it lags far behind. Each molecule’s stops are random, so molecules of the same compound drift apart a little: that spreading is the peak width. Raise the % organic and every molecule lets go sooner, so all of them speed up.`;
   }
 
   function resize() {
@@ -363,13 +369,15 @@ export function mount(el) {
     renderer.render(scene, camera);
   }
 
+  function setCam(mode) {
+    if (mode === 'overview') { camGoalPos.set(-3, 6.5, 22); camGoalTgt.set(0.5, 0, 0); fitWidth(camera, camGoalPos, camGoalTgt, 15.5); }
+    else if (mode === 'inside') { camGoalPos.set(0, 1.8, 5.2); camGoalTgt.set(0, 0, 0); }
+    else if (mode === 'detector') { camGoalPos.set(LEN / 2 + 1.5, 3.2, 8.5); camGoalTgt.set(LEN / 2 + 3.5, 0, 0); }
+  }
   el.querySelector('#camBar').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-cam]'); if (!b) return;
     for (const x of el.querySelectorAll('#camBar button')) x.classList.toggle('on', x === b);
-    const mode = b.dataset.cam;
-    if (mode === 'overview') { camGoalPos.set(-3, 6.5, 22); camGoalTgt.set(0.5, 0, 0); }
-    else if (mode === 'inside') { camGoalPos.set(0, 1.8, 5.2); camGoalTgt.set(0, 0, 0); }
-    else if (mode === 'detector') { camGoalPos.set(LEN / 2 + 1.5, 3.2, 8.5); camGoalTgt.set(LEN / 2 + 3.5, 0, 0); }
+    setCam(b.dataset.cam);
     camLerping = true;
   });
 
@@ -386,7 +394,8 @@ export function mount(el) {
   el.querySelector('#pack').addEventListener('change', (e) => { beads.visible = e.target.checked; });
   window.addEventListener('resize', resize);
 
-  resize(); inject(); syncMeshes(); drawDetector();
+  resize(); setCam('overview'); camera.position.copy(camGoalPos);
+  inject(); syncMeshes(); drawDetector();
   mountQuiz(el, 'separation');
   raf = requestAnimationFrame(loop);
 

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
-import { DEFAULTS, simulate, vanDeemterCurve } from '../chem.js';
-import { setupCanvas } from '../plot.js';
+import { DEFAULTS, simulate, vanDeemterCurve, pressureStatus } from '../chem.js';
+import { setupCanvas, haloText } from '../plot.js';
 import { syncRangeFill } from '../ui.js';
 import { applyStudioEnv } from '../scene-env.js';
 import { mountQuiz } from '../quiz-ui.js';
@@ -16,7 +16,7 @@ export function mount(el) {
   el.innerHTML = `
     <h1>Inside the column</h1>
     <p class="question">Why do smaller particles give sharper peaks but higher pressure?</p>
-    <p class="lead">Your column is packed with millions of porous silica beads coated in C18 "hairs." Most sticky surface lives deep inside the pores. Crank up the flow rate below and watch the blue solvent rush past while amber molecules trapped inside pores lag behind.</p>
+    <p class="lead">Your column is packed with millions of porous silica beads coated in C18 "hairs" (oily chains, 18 carbons long). Most sticky surface lives deep inside the pores. Crank up the flow rate below and watch the blue solvent rush past while amber molecules trapped inside pores lag behind.</p>
     <div class="grid two">
       <div>
         <div class="stage" id="stage">
@@ -71,6 +71,7 @@ export function mount(el) {
 
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true; controls.autoRotate = true; controls.autoRotateSpeed = 0.55;
+  controls.minDistance = 4; controls.maxDistance = 16;
   controls.addEventListener('start', () => { camLerping = false; });
 
   scene.add(new THREE.HemisphereLight(0xbae6fd, 0x0f172a, 0.7));
@@ -126,6 +127,7 @@ export function mount(el) {
     y: (Math.random() - 0.5) * 7,
     z: (Math.random() - 0.5) * 7,
   }));
+  flowMesh.frustumCulled = false;
   scene.add(flowMesh);
 
   // Two-state analyte molecules: cyan outside (moving with flow), amber inside pores (diffusing slowly).
@@ -133,11 +135,12 @@ export function mount(el) {
   const mols = Array.from({ length: NM }, () => ({ pos: randUnit().multiplyScalar(R * 0.4 + Math.random() * 2.8) }));
   const molMesh = new THREE.InstancedMesh(
     new THREE.SphereGeometry(0.075, 12, 10),
-    new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x444444, roughness: 0.2 }),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, envMapIntensity: 0.35 }),
     NM,
   );
   const colIn = new THREE.Color(0xf59e0b);
   const colOut = new THREE.Color(0x38bdf8);
+  molMesh.frustumCulled = false;
   scene.add(molMesh);
 
   function updateOverlay() {
@@ -253,7 +256,7 @@ export function mount(el) {
         const at = { A: [Math.round(c.pts.length * 0.35), 14, 'center'], B: [3, -4, 'left'], C: [c.pts.length - 2, -6, 'right'] }[key];
         const lp = c.pts[at[0]];
         ctx.fillStyle = col; ctx.textAlign = at[2]; ctx.font = '600 10.5px system-ui';
-        ctx.fillText(label, X(lp.flow) + (key === 'B' ? 6 : 0), Math.min(bottom - 6, Math.max(top + 22, Y(lp[key]) + at[1])));
+        haloText(ctx, label, X(lp.flow) + (key === 'B' ? 6 : 0), Math.min(bottom - 6, Math.max(top + 22, Y(lp[key]) + at[1])));
       }
 
       // Active operating point with halo.
@@ -262,6 +265,14 @@ export function mount(el) {
       ctx.fillStyle = SIZE_COLORS[c.s] + '33'; ctx.beginPath(); ctx.arc(cx, cy, 11, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = SIZE_COLORS[c.s]; ctx.beginPath(); ctx.arc(cx, cy, 5.5, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+    }
+    // Name each curve by its bead size, where it leaves the plot or near the right edge.
+    ctx.font = '700 10.5px system-ui'; ctx.textAlign = 'center';
+    for (const c of curves) {
+      const exit = c.pts.findIndex((q) => q.flow > 0.5 && q.H * 1e6 > yMax * 0.9);
+      const q = c.pts[exit > 0 ? exit : Math.round(c.pts.length * 0.72)];
+      ctx.fillStyle = SIZE_COLORS[c.s];
+      haloText(ctx, `${c.s} µm`, X(q.flow), Y(q.H) + 4);
     }
     ctx.restore();
 
@@ -291,14 +302,14 @@ export function mount(el) {
     el.querySelector('#stats').innerHTML = `
       <div class="stat"><div class="k">Plates (150 mm)</div><div class="v">${Math.round(sim.N).toLocaleString()}</div></div>
       <div class="stat"><div class="k">Sharpest at</div><div class="v">${best.flow.toFixed(2)} mL/min</div></div>
-      <div class="stat ${P > 400 ? 'bad' : 'ok'}"><div class="k">Pressure</div><div class="v">${Math.round(P)} bar</div></div>`;
+      <div class="stat ${pressureStatus(P).level}"><div class="k">Pressure (${pressureStatus(P).label})</div><div class="v">${Math.round(P)} bar</div></div>`;
     el.querySelector('#flowv').textContent = p.flow.toFixed(2) + ' mL/min';
     syncRangeFill(flowEl);
-    el.querySelector('#why').innerHTML = `<b>Why:</b> at ${p.flow.toFixed(2)} mL/min with ${p.dp} µm particles, the column gives about ${Math.round(sim.N).toLocaleString()} plates at ${Math.round(P)} bar. ` +
+    el.querySelector('#why').innerHTML = `<b>Why:</b> at ${p.flow.toFixed(2)} mL/min with ${p.dp} µm particles, the column gives about ${Math.round(sim.N).toLocaleString()} plates (more plates = narrower peaks) at ${Math.round(P)} bar. ` +
       (p.flow < best.flow * 0.6 ? 'You are below the sweet spot: molecules spend so long in the column that they spread out by plain diffusion (the blue B/u term).' :
         p.flow > best.flow * 1.6 ? 'You are above the sweet spot: the solvent rushes past before molecules can get out of the pores, so they lag and smear (the red C·u term).' :
           'You are in the sweet spot, where the B/u and C·u effects balance.') +
-      ` Smaller particles lower every part of the curve and flatten the right side, so you can run faster without losing sharpness. But pressure rises with 1/d²${P > 400 ? ', and this setting is beyond what a standard 400 bar HPLC pump can deliver' : ''}.`;
+      ` Smaller particles shrink the path differences (A) and the pore lag (C·u); plain diffusion (B/u) stays the same. <b>Why the pressure climbs:</b> smaller beads leave narrower gaps between them, and pushing liquid through narrow gaps takes far more force. Half the bead size needs 4 times the pressure (1/d²)${P > 1300 ? '. This setting is beyond any real pump or column' : P > 400 ? ', and this setting is more than a standard 400 bar HPLC pump can deliver' : ''}.`;
   }
 
   function resize() { const w = stage.clientWidth, h = stage.clientHeight; renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); drawVD(); }

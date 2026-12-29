@@ -1,3 +1,5 @@
+import { mountGlossary } from './glossary.js';
+
 // Tiny hash router. Each module exports mount(el) and may return a cleanup function.
 const routes = {
   home: () => import('./modules/home.js'),
@@ -35,8 +37,9 @@ async function render() {
   for (const a of nav.querySelectorAll('a')) a.classList.toggle('active', a.getAttribute('href') === '#' + name);
   const mod = await load();
   if (seq !== renderSeq) return; // superseded by a newer navigation
+  window.scrollTo(0, 0); // before mount, so a module can scroll to the setting a link asked for
   cleanup = mod.mount(view) || null;
-  window.scrollTo(0, 0);
+  mountGlossary(view, name);
 }
 
 window.addEventListener('hashchange', render);
