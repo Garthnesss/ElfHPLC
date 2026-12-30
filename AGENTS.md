@@ -31,6 +31,8 @@ procedure and has run samples on Agilent ChemStation. The goal is the reasons be
 | `js/plot.js` | `setupCanvas()` for crisp 2D canvas plots, `drawPeakLabels()` and `haloText()` for readable labels |
 | `js/lab3d.js` | The shared 3D studio: `createStage()` (light, camera views, name tags that become numbered pins on phones, cleanup), materials, and builders for machined parts, glass, tubing, packed beads and porous silica. Use it for every 3D page |
 | `images/` | Pictures of the 3D models for the home cards. Retake them if a model changes |
+| `js/store.js` | Saved progress. Use `load()` and `save()`; never touch `localStorage` directly, because browsers can block it |
+| `js/ui.js` | Slider fill, and `followControl()`, which keeps the yellow box beside the control in use on phones |
 | `js/glossary.js` | Plain-language definitions, shown under each module's intro. Add new terms here |
 | `docs/reviews/` | Reports from blind reviews |
 | `js/modules/home.js` | Module cards. Flip a card from "Coming soon" to a link when its module ships |

@@ -11,7 +11,7 @@ export function mount(el) {
   let compoundId = 'caff';
   let lambda = 273;
   let conc = 1.0;
-  let paused = false;
+  let paused = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let simTime = 0;
 
   el.innerHTML = `
@@ -36,11 +36,11 @@ export function mount(el) {
 
         <div class="btn-row">
           <button class="btn primary" id="fcRestart">Send peak again</button>
-          <button class="btn" id="fcPause">Pause</button>
+          <button class="btn" id="fcPause">${paused ? 'Play' : 'Pause'}</button>
         </div>
 
         <div class="stats" id="fcStats" style="margin-top:14px"></div>
-        <p class="hint" style="margin-top:10px">UV is invisible, so the beam colors are stand-ins that match the bar above. Drag to turn the model. <a href="#instrument">← Back to 3D Instrument</a></p>
+        <p class="hint" style="margin-top:10px">UV is invisible, so the beam colors are stand-ins that match the bar above, and the molecules are drawn millions of times too big. This is a single-wavelength detector (VWD). A diode-array detector (DAD) sends all the light through the cell first and fans it out afterward. Drag to turn the model. <a href="#instrument">← Back to 3D Instrument</a></p>
       </div>
 
       <div class="live-main">
@@ -57,7 +57,7 @@ export function mount(el) {
         </div>
         <div class="panel live-rest" style="margin-top:14px">
           <h3>Live Absorbance (AU) &amp; Transmittance (%T)</h3>
-          <canvas class="plot" id="fcPlot" style="height:200px"></canvas>
+          <canvas class="plot" id="fcPlot" role="img" aria-label="Absorbance and transmitted light as the peak passes" style="height:200px"></canvas>
           <div class="why" id="fcWhy"></div>
           <details class="math">
             <summary>Show the math: Beer–Lambert law</summary>
@@ -77,7 +77,7 @@ export function mount(el) {
     back: 'dark', reach: 11, sun: [-5, 12, 8], minDistance: 3, maxDistance: 40, maxTilt: 1.5,
     views: {
       whole: { target: [-0.6, 0, -1.1], turn: 0.12, tilt: 0.62, w: 15.6, h: 9.4 },
-      grating: { target: [-4.5, 0, -0.7], turn: -0.42, tilt: 0.72, w: 6.6, h: 5.6 },
+      grating: { target: [-4.7, -0.1, -1.2], turn: 0.95, tilt: 0.85, w: 6.6, h: 6 },
       cell: { target: [0, 0.05, 0], turn: 0, tilt: 0.3, w: 6.6, h: 3.9 },
     },
   });
@@ -85,7 +85,8 @@ export function mount(el) {
   const M = { steel: steel(), brushed: brushed(), gun: darkSteel(), dark: graphite(), plate: graphite({ color: '#46525e', roughness: 0.55 }), peek: peek(), cut: cutFace(), quartz: glass({ color: '#a8d4e6', body: 0.12, edge: 0.75 }) };
   const Z90 = [0, 0, Math.PI / 2], X90 = [Math.PI / 2, 0, 0];
   const BASE = -1.55, L = 4.6; // bench height; cell length on screen (10 mm in life)
-  const LAMP = new THREE.Vector3(-2.3, 0, -3.9), GRATE = new THREE.Vector3(-6.1, 0, 0), SLIT = -3.35;
+  // The lamp sits on the grating's side of the slit plate, so only the chosen color ever meets the plate.
+  const LAMP = new THREE.Vector3(-4.95, 0, -4.05), GRATE = new THREE.Vector3(-6.1, 0, 0), SLIT = -3.35;
 
   // Optical bench with its grid of threaded holes.
   put(scene, rounded(16, 0.35, 8.4, 0.12), graphite({
@@ -164,8 +165,8 @@ export function mount(el) {
   put(cell, new THREE.CylinderGeometry(0.6, 0.6, L - 0.02, 48, 1, true), glass({ color: '#7cc3e8', body: 0.1, edge: 0.4 }), null, { cast: false }).renderOrder = 7;
   const TX = L / 2 - 0.45;
   const pipe = (pts) => put(scene, new THREE.TubeGeometry(route(pts, 0.6), 80, 0.12, 14), M.steel);
-  pipe([[-TX, -0.7, -0.35], [-TX, -1.25, -0.35], [-TX, -1.25, 3.6]]);
-  pipe([[TX, 0.7, -0.35], [TX, 1.9, -0.35], [TX + 0.4, 1.9, -5]]);
+  pipe([[-TX, -0.7, -0.35], [-TX, -1.25, -0.35], [-TX, -1.25, 3.6], [-TX, -7, 3.6]]);
+  pipe([[TX, 0.7, -0.35], [TX, 1.9, -0.35], [TX + 0.4, 1.9, -5.7], [TX + 0.4, -7, -5.7]]);
   put(scene, knurl(0.26, 0.36, 18), M.peek, [TX, 1.36, -0.35]);
   put(scene, turned(rod(0.17, 0.9, 1.2)), M.peek, [TX, 0, -0.35]);
   for (const x of [-1.1, 1.1]) put(scene, rounded(0.5, 0.5, 1.1, 0.06), M.dark, [x, BASE + 0.2, 0]);
@@ -210,7 +211,7 @@ export function mount(el) {
     colorOf(lambda, beamColor);
     for (const m of [inMat, outMat, cellBeam, chosen.material]) m.color.copy(beamColor);
     spot.material.color.copy(beamColor).lerp(new THREE.Color('#ffffff'), 0.25);
-    table.rotation.y = 0.42 + (255 - lambda) * 0.0035; // turned halfway between the lamp and the slit, more or less
+    table.rotation.y = 0.65 + (255 - lambda) * 0.0035; // turned halfway between the lamp and the slit, more or less
     const c = new THREE.Color();
     for (let i = 0; i <= FAN; i++) {
       const l = 190 + (i / FAN) * 130;
@@ -233,6 +234,7 @@ export function mount(el) {
     return e * conc * 0.95 * peakShape; // peak AU ~ 0.1 .. 2.0
   }
 
+  const LIMIT = 2.5; // AU; about where real detectors stop following
   function updateText() {
     const c = getCompound();
     const e = absorptivity(c, lambda);
@@ -256,7 +258,8 @@ export function mount(el) {
     el.querySelector('#fcWhy').innerHTML = `<b>Why:</b> ${c.name} has its main absorption band at <b>${c.lambdaMax} nm</b>. ` +
       (e / c.eps > 1.05 ? `At <b>${lambda} nm</b> it absorbs even more (${pct} of that band), because far-UV light is absorbed by almost any molecule with a ring or double bond. More signal sounds good, but solvents and impurities absorb here too, so the baseline drifts and you can no longer tell compounds apart. That is why methods usually use the main band.` :
         diff <= 10 ? `At <b>${lambda} nm</b> you are right on it (${pct}), so only ${through} of the light gets through at the peak’s top.` :
-          `At <b>${lambda} nm</b> you are ${diff} nm away, so it absorbs only ${pct} as strongly and ${through} of the light still gets through at the peak’s top.`);
+          `At <b>${lambda} nm</b> you are ${diff} nm away, so it absorbs only ${pct} as strongly and ${through} of the light still gets through at the peak’s top.`) +
+      (peakA > LIMIT ? ` <b>Too much:</b> ${peakA.toFixed(1)} AU is what the formula says, but a real detector flattens out at 2 to 3 AU, because almost no light is left to measure. Dilute the sample or pick a weaker wavelength.` : '');
   }
 
   function drawPlot() {
@@ -328,7 +331,7 @@ export function mount(el) {
       dummy.updateMatrix(); molMesh.setMatrixAt(i, dummy.matrix);
     });
     molMesh.instanceMatrix.needsUpdate = true;
-    el.querySelector('#fcOv').textContent = `A = ${A.toFixed(2)} AU · ${(T * 100).toFixed(0)}% of the light gets through`;
+    el.querySelector('#fcOv').textContent = `A = ${A.toFixed(2)} AU · ${(T * 100).toFixed(0)}% of the light gets through · not to scale`;
     drawPlot();
   });
 
@@ -336,22 +339,23 @@ export function mount(el) {
     whole: [
       { text: 'UV lamp', at: LAMP.clone().add(V(0, 0.9, 0)), side: 'right' },
       { text: 'Grating: turns to pick a wavelength', at: GRATE.clone().add(V(0, 0.6, 0.1)), side: 'left' },
-      { text: 'Slit: lets one wavelength through', at: V(SLIT, 0.1, 1.9), side: 'left' },
+      { text: 'Slit: lets one wavelength through', at: V(SLIT, 0.3, 0.05), side: 'left' },
       { text: 'Flow cell, cut open', at: V(0.4, 0.5, 0.6), side: 'right' },
       { text: 'From the column', at: V(-TX, -1.25, 3), side: 'left' },
       { text: 'To waste', at: V(TX + 0.1, 1.9, -1.4), side: 'right' },
       { text: 'Light sensor', at: V(5.2, 0.6, 0.9), side: 'right' },
     ],
     grating: [
+      { text: 'Grating: a mirror with fine grooves', at: () => table.localToWorld(V(0, 0.35, 0.25)), side: 'left' },
       { text: 'All wavelengths, mixed', at: GRATE.clone().lerp(lens, 0.5), side: 'right' },
-      { text: 'Fanned out by the grooves', at: V(-4.2, 0, 0.8), side: 'left' },
+      { text: 'Fanned out by the grooves', at: () => V((GRATE.x + SLIT) / 2 + 0.5, 0, (255 - lambda) * SPREAD * 0.7), side: 'left' },
       { text: 'Slit: only one color fits through', at: V(SLIT - 0.08, 0.3, 0), side: 'right' },
     ],
     cell: [
       { text: 'Quartz window', at: V(-L / 2 - 0.1, 0.35, 0.45), side: 'left' },
       { text: 'Full beam in', at: V(-L / 2 - 0.65, 0, 0), side: 'left' },
       { text: 'What is left', at: V(L / 2 + 0.75, 0, 0), side: 'right' },
-      { text: '10 mm light path', at: V(1, -0.62, 0.62), side: 'right' },
+      { text: '10 mm of liquid for the light to cross', at: V(0.9, -0.35, 0.3), side: 'right' },
     ],
   };
   el.querySelector('#camBar').addEventListener('click', (e) => {

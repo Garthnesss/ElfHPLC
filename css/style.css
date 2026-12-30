@@ -110,7 +110,7 @@ h3 { font-size: 15.5px; font-weight: 650; margin: 0 0 6px; }
 .lab { grid-template-columns: 330px 1fr; align-items: start; }
 .two { grid-template-columns: 1fr 1fr; }
 .lab.side { grid-template-columns: 1fr 370px; align-items: start; }
-.cards { grid-template-columns: repeat(auto-fill, minmax(275px, 1fr)); }
+.cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); }
 
 /* Home Hero */
 .hero {
@@ -670,3 +670,12 @@ button.callout.pin::after { content: ''; position: absolute; inset: -7px; border
 .stage.studio.tall { height: 640px; }
 @media (max-width: 900px) { .stage.studio.tall { height: 480px; } }
 .stage.studio-dark .stage-btn.on { background: #0ea5e9; border-color: #0ea5e9; color: #06202c; }
+
+/* Keyboard focus on sliders */
+input[type=range]:focus-visible { outline: 3px solid #0ea5e9; outline-offset: 5px; }
+.why:focus { outline: none; }
+.why:focus-visible { outline: 2px solid #0ea5e9; outline-offset: 2px; }
+.stage .overlay { transition: opacity .4s; }
+.stage .overlay.gone { opacity: 0; }
+.controls .why { margin: 8px 0 14px; }
+@media (max-width: 600px) { .stage.studio.wide { height: 320px; } }

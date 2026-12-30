@@ -21,7 +21,7 @@ export function mount(el) {
         <div class="stage" id="stage">
           <div class="overlay" id="ov"></div>
           <div class="stage-bar" id="camBar">
-            <div class="btn-group"><button class="stage-btn" id="names">Names</button></div>
+            <div class="btn-group"><button class="stage-btn" id="names">Names</button><button class="stage-btn" id="pause"></button></div>
             <div class="btn-group">
               <button class="stage-btn on" data-cam="bed">Packed bed</button>
               <button class="stage-btn" data-cam="bead">One bead, cut open</button>
@@ -40,7 +40,7 @@ export function mount(el) {
         <div class="seg" id="dpSeg">${SIZES.map((s) => `<button data-v="${s}" class="${s === p.dp ? 'on' : ''}">${s} µm</button>`).join('')}</div>
         <label>Flow rate <span class="val" id="flowv"></span></label>
         <input type="range" id="flow" min="0.05" max="3" step="0.05" value="${p.flow}">
-        <canvas class="plot" id="vd" style="height:310px;margin-top:12px"></canvas>
+        <canvas class="plot" id="vd" role="img" aria-label="Van Deemter curves: peak spreading against flow for five bead sizes" style="height:310px;margin-top:12px"></canvas>
         <div class="stats" id="stats"></div>
       </div>
     </div>
@@ -333,7 +333,11 @@ export function mount(el) {
     lab.labels.set(built[name].names());
     updateOverlay();
   }
-  lab.onFrame((dt) => built[shown]?.frame(dt));
+  let paused = lab.still;
+  const pauseBtn = el.querySelector('#pause');
+  const showPause = () => { pauseBtn.textContent = paused ? 'Play' : 'Pause'; };
+  showPause();
+  lab.onFrame((dt) => { if (!paused) built[shown]?.frame(dt); });
 
   // How far the picture is slowed down: 1 unit is 3 µm, and u is the solvent speed from the model.
   function updateOverlay() {
@@ -395,7 +399,7 @@ export function mount(el) {
       for (const [key, col, label] of [['A', '#64748b', 'A: path differences'], ['B', '#0ea5e9', 'B/u: diffusion'], ['C', '#ef4444', 'C·u: pore lag']]) {
         ctx.strokeStyle = col; ctx.setLineDash([4, 4]); ctx.lineWidth = 1.4; ctx.beginPath();
         c.pts.forEach((q, i) => (i ? ctx.lineTo(X(q.flow), Y(q[key])) : ctx.moveTo(X(q.flow), Y(q[key])))); ctx.stroke(); ctx.setLineDash([]);
-        const at = { A: [Math.round(c.pts.length * 0.35), 14, 'center'], B: [3, -4, 'left'], C: [c.pts.length - 2, -6, 'right'] }[key];
+        const at = { A: [Math.round(c.pts.length * 0.35), 14, 'center'], B: [3, -4, 'left'], C: [Math.round(c.pts.length * 0.98), -6, 'right'] }[key];
         const lp = c.pts[at[0]];
         ctx.fillStyle = col; ctx.textAlign = at[2]; ctx.font = '600 10.5px system-ui';
         haloText(ctx, label, X(lp.flow) + (key === 'B' ? 6 : 0), Math.min(bottom - 6, Math.max(top + 22, Y(lp[key]) + at[1])));
@@ -410,12 +414,12 @@ export function mount(el) {
     }
     // Name each curve by its bead size, where it leaves the plot or near the right edge.
     ctx.font = '700 10.5px system-ui'; ctx.textAlign = 'center';
-    for (const c of curves) {
+    curves.forEach((c, i) => {
       const exit = c.pts.findIndex((q) => q.flow > 0.5 && q.H * 1e6 > yMax * 0.9);
-      const q = c.pts[exit > 0 ? exit : Math.round(c.pts.length * 0.72)];
+      const q = c.pts[exit > 0 ? exit : Math.round(c.pts.length * (0.44 + i * 0.065))];
       ctx.fillStyle = SIZE_COLORS[c.s];
       haloText(ctx, `${c.s} µm`, X(q.flow), Y(q.H) + 4);
-    }
+    });
     ctx.restore();
 
     // Hover crosshair readout.
@@ -451,12 +455,13 @@ export function mount(el) {
       (p.flow < best.flow * 0.6 ? 'You are below the sweet spot: molecules spend so long in the column that they spread out by plain diffusion (the blue B/u term).' :
         p.flow > best.flow * 1.6 ? 'You are above the sweet spot: the solvent rushes past before molecules can get out of the pores, so they lag and smear (the red C·u term).' :
           'You are in the sweet spot, where the B/u and C·u effects balance.') +
-      ` Smaller particles shrink the path differences (A) and the pore lag (C·u); plain diffusion (B/u) stays the same. <b>Why the pressure climbs:</b> smaller beads leave narrower gaps between them, and pushing liquid through narrow gaps takes far more force. Half the bead size needs 4 times the pressure (1/d²)${P > 1300 ? '. This setting is beyond any real pump or column' : P > 400 ? ', and this setting is more than a standard 400 bar HPLC pump can deliver' : ''}.`;
+      ` Smaller particles shrink the path differences (A) and the pore lag (C·u); plain diffusion (B/u) stays the same. <b>Why the pressure climbs:</b> smaller beads leave narrower gaps between them, and pushing liquid through narrow gaps takes far more force. Half the bead size needs 4 times the pressure (1/d²)${P > 1500 ? '. This setting is beyond any pump you can buy today' : P > 400 ? ', and this setting is more than a standard 400 bar HPLC pump can deliver' : ''}.`;
   }
 
   el.querySelector('#camBar').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.id === 'names') { lab.labels.show(!lab.labels.shown); b.classList.toggle('on', lab.labels.shown); return; }
+    if (b === pauseBtn) { paused = !paused; showPause(); return; }
     for (const x of el.querySelectorAll('#camBar [data-cam]')) x.classList.toggle('on', x === b);
     open(b.dataset.cam);
   });

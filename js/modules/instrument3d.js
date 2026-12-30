@@ -70,12 +70,12 @@ export function mount(el) {
     <div class="grid lab side">
       <div>
         <div class="stage tall" id="stage">
-          <div class="overlay">Click a part · drag to turn</div>
+          <div class="overlay" id="tip">${window.matchMedia('(pointer: coarse)').matches ? 'Tap' : 'Click'} a part · drag to turn</div>
           <div class="stage-bar">
             <div class="btn-group">
               <button class="stage-btn" id="names">Names</button>
               <button class="stage-btn" id="explode">Pull stack apart</button>
-              <button class="stage-btn" id="pauseFlow">Pause flow</button>
+              <button class="stage-btn" id="pauseFlow"></button>
             </div>
             <div class="btn-group">
               <button class="stage-btn on" data-cam="whole">Whole stack</button>
@@ -97,7 +97,7 @@ export function mount(el) {
   const info = el.querySelector('#info');
   const partPills = el.querySelector('#partPills');
 
-  let explodeT = 0, exploded = false, flowPaused = false;
+  let explodeT = 0, exploded = false, flowPaused = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const lift = (id) => (STACK[id === 'column' ? 'oven' : id].apart * GAP);
   const partY = (id) => STACK[id === 'column' ? 'oven' : id].y;
   // Aim at a module wherever it is about to be.
@@ -190,7 +190,7 @@ export function mount(el) {
   for (const a of [0.6, 2.2, 3.7, 5.3]) nut(pump, [-0.78 + Math.cos(a) * 0.17, 0.02 + Math.sin(a) * 0.17, Zf + 0.09], X90, 0.05, M.blue);
   // Two pump heads, sawn open: a sapphire piston, and a ball valve below and above.
   const heads = [0.15, 1.32].map((x, i) => {
-    const h = new THREE.Group(); h.position.set(x, 0, Zf - 0.12); pump.add(h);
+    const h = new THREE.Group(); h.position.set(x, 0, Zf - 0.12); h.scale.y = 0.8; pump.add(h);
     put(h, plate(roundRect(0.92, 0.86, 0.08), 0.62, { holes: [roundRect(0.62, 0.26, 0.05, 0.06).reverse()], bevel: 0.03 }), M.brushed);
     put(h, new THREE.PlaneGeometry(0.76, 0.3), new THREE.MeshStandardMaterial({ color: '#bfe6fb', emissive: '#38a7e0', emissiveIntensity: 0.25, roughness: 0.3 }), [0.06, 0, -0.1], { cast: false });
     const piston = put(h, new THREE.CylinderGeometry(0.095, 0.095, 0.5, 24), ptfe({ color: '#fbfdff', roughness: 0.08 }), [0.3, 0, 0.06], { turn: Z90 });
@@ -208,9 +208,9 @@ export function mount(el) {
   put(pump, knurl(0.17, 0.2, 18), M.dark, [1.9, 0.42, Zf + 0.1], { turn: X90 }); // purge valve
   put(pump, rounded(0.26, 0.26, 0.3, 0.04), M.steel, [1.9, 0.42, Zf - 0.12]);
   const zc = Zf - 0.1;
-  metalLine(pump, [[-0.78, -0.2, Zf - 0.1], [-0.78, -0.72, zc], [-0.01, -0.72, zc], [-0.01, -0.6, zc]]);
-  metalLine(pump, [[-0.01, 0.66, zc], [-0.01, 0.75, zc], [0.62, 0.75, zc], [0.62, -0.75, zc], [1.16, -0.75, zc], [1.16, -0.6, zc]]);
-  metalLine(pump, [[1.16, 0.66, zc], [1.16, 0.75, zc], [1.9, 0.75, zc], [1.9, 0.5, zc]]);
+  metalLine(pump, [[-0.78, -0.2, Zf - 0.1], [-0.78, -0.62, zc], [-0.01, -0.62, zc], [-0.01, -0.5, zc]]);
+  metalLine(pump, [[-0.01, 0.5, zc], [-0.01, 0.62, zc], [0.62, 0.62, zc], [0.62, -0.62, zc], [1.16, -0.62, zc], [1.16, -0.5, zc]]);
+  metalLine(pump, [[1.16, 0.5, zc], [1.16, 0.62, zc], [1.9, 0.62, zc], [1.9, 0.5, zc]]);
   metalLine(pump, [[-1.4, -0.24, Zf], [-1.02, -0.24, Zf], [-1.02, -0.06, Zf + 0.16], [-0.93, -0.06, Zf + 0.1]], 0.03, 0.06);
   metalLine(pump, [[-1.4, 0.2, Zf], [-1.02, 0.2, Zf], [-1.02, 0.12, Zf + 0.16], [-0.93, 0.12, Zf + 0.1]], 0.03, 0.06);
 
@@ -231,16 +231,18 @@ export function mount(el) {
   // Needle arm on its rail. It draws from a vial, then delivers at the seat beside the valve.
   put(sampler, rounded(4.2, 0.1, 0.1, 0.03), M.steel, [-0.25, 0.68, Zf - 0.55]);
   put(sampler, rounded(4.2, 0.1, 0.1, 0.03), M.steel, [-0.25, 0.5, Zf - 0.55]);
+  const NZ = Zf + 0.26; // over the front row of vials
   const arm = new THREE.Group(); sampler.add(arm);
   put(arm, rounded(0.42, 0.42, 0.22, 0.05), M.dark, [0, 0.58, Zf - 0.45]);
-  put(arm, rounded(0.2, 0.2, 0.66, 0.04), M.case, [0, 0.58, Zf - 0.12]);
+  put(arm, rounded(0.2, 0.2, 0.62, 0.04), M.case, [0, 0.62, Zf - 0.14]);
+  put(arm, rounded(0.09, 0.72, 0.07, 0.02), M.steel, [0, 0.39, NZ - 0.115]); // the rail the needle slides on
   const needle = new THREE.Group(); arm.add(needle);
-  put(needle, rounded(0.17, 0.32, 0.17, 0.04), M.blue, [0, 0.52, Zf + 0.1]);
-  put(needle, new THREE.CylinderGeometry(0.022, 0.022, 0.42, 12), M.steel, [0, 0.16, Zf + 0.1]);
-  put(needle, new THREE.CylinderGeometry(0.022, 0.002, 0.08, 12), M.steel, [0, -0.09, Zf + 0.1]);
+  put(needle, rounded(0.17, 0.26, 0.17, 0.04), M.blue, [0, 0.58, NZ]);
+  put(needle, new THREE.CylinderGeometry(0.022, 0.022, 0.42, 12), M.steel, [0, 0.27, NZ]);
+  put(needle, new THREE.CylinderGeometry(0.022, 0.002, 0.06, 12), M.steel, [0, 0.03, NZ]);
   const SEAT = [0.72, -0.3];
-  put(sampler, turned(rod(0.17, -0.12, 0.1, 0.03)), M.peek, [SEAT[0], SEAT[1], Zf + 0.1]);
-  put(sampler, rounded(0.4, 0.5, 0.4, 0.05), M.dark, [SEAT[0], SEAT[1] - 0.36, Zf + 0.05]);
+  put(sampler, turned(rod(0.17, -0.12, 0.1, 0.03)), M.peek, [SEAT[0], SEAT[1], NZ]);
+  put(sampler, rounded(0.4, 0.5, 0.4, 0.05), M.dark, [SEAT[0], SEAT[1] - 0.36, NZ - 0.05]);
   // Six-port valve, with the sample loop across two ports.
   const VX = 1.5, VY = -0.28;
   put(sampler, turned(rod(0.44, 0, 0.36, 0.05)), M.brushed, [VX, VY, Zf - 0.3], { turn: X90 });
@@ -250,7 +252,7 @@ export function mount(el) {
   for (let i = 0; i < 6; i++) { const [x, y] = port(i); nut(sampler, [x, y, Zf + 0.12], X90, 0.075, M.peek); }
   const loopCurve = new THREE.CatmullRomCurve3([[...port(0), Zf + 0.12], [...port(0), Zf + 0.34], ...Array.from({ length: 40 }, (_, i) => [VX + 0.12 + Math.cos(i / 40 * 18.8 + 0.6) * 0.24, 0.42 + Math.sin(i / 40 * 18.8 + 0.6) * 0.24, Zf + 0.3 - i * 0.006]), [...port(1), Zf + 0.34], [...port(1), Zf + 0.12]].map((q) => new THREE.Vector3(...q)));
   put(sampler, new THREE.TubeGeometry(loopCurve, 260, 0.024, 8), M.steel);
-  metalLine(sampler, [[SEAT[0], SEAT[1] - 0.05, Zf + 0.26], [SEAT[0], SEAT[1] - 0.05, Zf + 0.4], [port(3)[0], port(3)[1], Zf + 0.4], [port(3)[0], port(3)[1], Zf + 0.12]], 0.024, 0.08);
+  metalLine(sampler, [[SEAT[0], SEAT[1] - 0.05, NZ + 0.14], [SEAT[0], SEAT[1] - 0.05, NZ + 0.26], [port(3)[0], port(3)[1], NZ + 0.26], [port(3)[0], port(3)[1], Zf + 0.12]], 0.024, 0.08);
 
   // ---- Column oven and column
   const oven = module('oven', 'OVEN');
@@ -337,6 +339,9 @@ export function mount(el) {
     hoverAt = performance.now();
     canvas.style.cursor = hitPart(e) ? 'pointer' : 'grab';
   });
+  // On a phone the tip covers the solvent lines, so it goes once it has been read or used.
+  const tip = el.querySelector('#tip'), tipTimer = setTimeout(() => { if (stage.clientWidth < 600) tip.classList.add('gone'); }, 5000);
+  canvas.addEventListener('pointerdown', () => { if (stage.clientWidth < 600) tip.classList.add('gone'); });
   canvas.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY]; });
   canvas.addEventListener('pointerup', (e) => {
     if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
@@ -366,9 +371,9 @@ export function mount(el) {
   const spot = (id, x, y, z = Zf + 0.2) => () => new THREE.Vector3(x, y + groups[id === 'column' ? 'oven' : id].position.y, z);
   const INSIDE = {
     solvents: [['Bottle A: water + buffer', -1.3, 1, 1.2, 'left'], ['Sinker filter', -1.3, 0.25, 0.5, 'left'], ['Bottle B: organic', 1.3, 0.9, 1.2, 'right'], ['Line to the degasser', -2.35, 1.5, 2.1, 'left']],
-    pump: [['Degasser', -1.9, 0.3, Zf + 0.2, 'left'], ['Blending valve', -0.78, 0.02, Zf + 0.1, 'left'], ['Piston', 0.4, 0, Zf, 'right'], ['Check valve ball', 1.16, -0.29, Zf + 0.2, 'right'], ['Purge valve', 1.9, 0.42, Zf + 0.2, 'right']],
-    sampler: [['Sample vials', -1.6, -0.2, Zf + 0.2, 'left'], ['Needle', 0, 0, 0, 'left', () => needle.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.45, Zf + 0.15))], ['Needle seat', 0.72, -0.3, Zf + 0.2, 'left'], ['Sample loop', 1.75, 0.5, Zf + 0.3, 'right'], ['Injection valve', 1.6, -0.28, Zf + 0.1, 'right']],
-    oven: [['Heated block', -1.6, 0.55, 1, 'left'], ['Column', -0.8, 0.05, Zf + 0.17, 'left'], ['Temperature', -1.2, -0.66, Zf + 0.12, 'left']],
+    pump: [['Degasser', -1.9, 0.3, Zf + 0.2, 'left'], ['Blending valve', -0.78, 0.02, Zf + 0.1, 'left'], ['Piston', 0.4, 0, Zf, 'right'], ['Check valve ball', 1.16, -0.23, Zf + 0.2, 'right'], ['Purge valve', 1.9, 0.42, Zf + 0.2, 'right']],
+    sampler: [['Sample vials', -1.6, -0.2, Zf + 0.2, 'left'], ['Needle', 0, 0, 0, 'left', () => needle.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.58, NZ + 0.09))], ['Needle seat', 0.72, -0.3, NZ + 0.15, 'left'], ['Sample loop', 1.86, 0.44, Zf + 0.2, 'right'], ['Injection valve', 1.6, -0.28, Zf + 0.1, 'right']],
+    oven: [['Heated block', -1.6, 0.55, 1, 'left'], ['Column', -0.8, 0.05, Zf + 0.17, 'left'], ['Temperature', -2.1, -0.52, Zf + 0.12, 'left']],
     column: [['Inlet end', -1.65, 0.05, Zf + 0.2, 'left'], ['Steel tube, packed inside', 0.6, 0.15, Zf + 0.1, 'right'], ['Outlet, to the detector', 1.4, 0.05, Zf + 0.1, 'right']],
     detector: [['UV lamp', -1.88, 0, Zf + 0.1, 'left'], ['Lens', -1.02, 0.15, Zf, 'left'], ['Flow cell, cut open', 0.1, 0, Zf, 'right'], ['Light sensor', 1.45, 0.1, Zf + 0.25, 'right']],
   };
@@ -426,13 +431,14 @@ export function mount(el) {
     const c = (t / 7) % 1, vial = -2.05 + (Math.floor(t / 7) % 6) * 0.42;
     const over = smooth((c - 0.4) / 0.14) - smooth((c - 0.86) / 0.14);
     arm.position.x = vial + (SEAT[0] - vial) * over;
-    needle.position.y = -0.3 * (smooth((c - 0.06) / 0.08) - smooth((c - 0.3) / 0.08)) - 0.17 * (smooth((c - 0.56) / 0.06) - smooth((c - 0.78) / 0.06));
+    needle.position.y = -0.4 * (smooth((c - 0.06) / 0.08) - smooth((c - 0.3) / 0.08)) - 0.24 * (smooth((c - 0.56) / 0.06) - smooth((c - 0.78) / 0.06));
     const flick = 1 + Math.sin(t * 23) * 0.02;
     glow.scale.setScalar(flick); bulb.scale.setScalar(flick);
   });
 
+  el.querySelector('#pauseFlow').textContent = flowPaused ? 'Resume flow' : 'Pause flow';
   settle(); lab.start(); select(PARTS.find((x) => x.id === 'pump'), false); nameParts();
   el.querySelector('#names').classList.toggle('on', lab.labels.shown);
   mountQuiz(el, 'instrument');
-  return () => lab.dispose();
+  return () => { clearTimeout(tipTimer); lab.dispose(); };
 }
