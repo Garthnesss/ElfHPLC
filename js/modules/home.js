@@ -73,10 +73,10 @@ export function mount(el) {
       </div>
       <div class="hero-canvas-wrap">
         <div class="hero-canvas-head">
-          <strong><span class="hero-dot"></span> Live UV 254 nm Detector</strong>
+          <strong><span class="hero-dot"></span> Live UV 230 nm Detector</strong>
           <span id="heroMeta">C18 · 45% ACN · 30 °C</span>
         </div>
-        <canvas class="hero-plot" id="heroPlot"></canvas>
+        <canvas class="hero-plot" id="heroPlot" role="img" aria-label="Chromatogram of five compounds that changes with the slider below"></canvas>
         <div class="hero-mini-ctl">
           <span>Try it — % Organic (ACN)</span>
           <input type="range" id="heroPct" min="25" max="75" step="1" value="45">
@@ -133,7 +133,8 @@ export function mount(el) {
   recompute();
   pctEl.addEventListener('input', recompute);
 
-  let sweep = 0.78;
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let sweep = still ? 1 : 0.78;
   let raf = 0;
   let last = performance.now();
 
@@ -141,7 +142,7 @@ export function mount(el) {
     raf = requestAnimationFrame(draw);
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    sweep = (sweep + dt * 0.09) % 1.15;
+    if (!still) sweep = (sweep + dt * 0.09) % 1.15;
     const prog = Math.min(1, sweep);
 
     const { ctx, w, h } = setupCanvas(canvas);

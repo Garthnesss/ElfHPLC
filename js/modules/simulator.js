@@ -1,19 +1,19 @@
 import { simulate, signalAt, solventBaseline, pressureAt, phiProgram, pressureStatus, worstResolution, DEFAULTS } from '../chem.js';
 import { setupCanvas, drawPeakLabels } from '../plot.js';
-import { syncAllRanges } from '../ui.js';
+import { syncAllRanges, followControl } from '../ui.js';
 import { mountQuiz } from '../quiz-ui.js';
 
 const CHALLENGES = [
   {
     id: 'fast-hplc',
     label: 'Challenge 1: Fast & Clean HPLC',
-    desc: 'Elute all 5 peaks in ≤ 10.0 min with baseline resolution (Rs ≥ 1.50) and standard HPLC pressure (≤ 350 bar).',
+    desc: 'Elute all 5 peaks in ≤ 8.0 min with baseline resolution (Rs ≥ 1.50) and standard HPLC pressure (≤ 350 bar).',
     check: (sim) => {
       const allOut = sim.peaks.every((p) => p.eluted);
       const lastT = Math.max(...sim.peaks.map((p) => p.tR));
       const minRs = Math.min(...sim.sorted.filter((s, i) => s.eluted && s.rsNext != null && sim.sorted[i + 1]?.eluted).map((s) => s.rsNext));
       return [
-        { label: `All 5 eluted ≤ 10.0 min (${lastT.toFixed(1)} min)`, ok: allOut && lastT <= 10.0 },
+        { label: `All 5 eluted ≤ 8.0 min (${lastT.toFixed(1)} min)`, ok: allOut && lastT <= 8.0 },
         { label: `Worst Rs ≥ 1.50 (${isFinite(minRs) ? minRs.toFixed(2) : '—'})`, ok: allOut && isFinite(minRs) && minRs >= 1.5 },
         { label: `Pressure ≤ 350 bar (${Math.round(sim.pressure)} bar)`, ok: sim.pressure <= 350 },
       ];
@@ -21,28 +21,32 @@ const CHALLENGES = [
   },
   {
     id: 'uhplc-6',
-    label: 'Challenge 2: Sub-6-Min UHPLC',
-    desc: 'Speed up the separation: all 5 peaks eluted in ≤ 6.0 min with worst Rs ≥ 1.50, at a pressure a UHPLC system can deliver (≤ 1,200 bar).',
+    label: 'Challenge 2: Under 3 Minutes',
+    desc: 'Speed up the separation: all 5 peaks eluted in ≤ 3.0 min with worst Rs ≥ 1.50, on a mid-range pump (≤ 600 bar).',
     check: (sim) => {
       const allOut = sim.peaks.every((p) => p.eluted);
       const lastT = Math.max(...sim.peaks.map((p) => p.tR));
       const minRs = Math.min(...sim.sorted.filter((s, i) => s.eluted && s.rsNext != null && sim.sorted[i + 1]?.eluted).map((s) => s.rsNext));
       return [
-        { label: `All 5 eluted ≤ 6.0 min (${lastT.toFixed(1)} min)`, ok: allOut && lastT <= 6.0 },
+        { label: `All 5 eluted ≤ 3.0 min (${lastT.toFixed(1)} min)`, ok: allOut && lastT <= 3.0 },
         { label: `Worst Rs ≥ 1.50 (${isFinite(minRs) ? minRs.toFixed(2) : '—'})`, ok: allOut && isFinite(minRs) && minRs >= 1.5 },
-        { label: `Pressure ≤ 1,200 bar (${Math.round(sim.pressure).toLocaleString()} bar)`, ok: sim.pressure <= 1200 },
+        { label: `Pressure ≤ 600 bar (${Math.round(sim.pressure).toLocaleString()} bar)`, ok: sim.pressure <= 600 },
       ];
     },
   },
   {
     id: 'acid-swap',
-    label: 'Challenge 3: Elution Order Swap',
-    desc: 'Make Aspirin elute BEFORE Caffeine (Aspirin tR < Caffeine tR) while keeping all 5 peaks eluted.',
+    label: 'Challenge 3: Slip Aspirin In Between',
+    desc: 'Make aspirin come out after acetaminophen but before caffeine, with every peak still separated (Rs ≥ 1.50). A few tenths of a pH unit decide the order here, which is why buffers are made so carefully.',
     check: (sim) => {
       const allOut = sim.peaks.every((p) => p.eluted);
       const asp = sim.peaks.find((p) => p.compound.id === 'asp');
       const caff = sim.peaks.find((p) => p.compound.id === 'caff');
+      const acet = sim.peaks.find((p) => p.compound.id === 'acet');
+      const { rs } = worstResolution(sim);
       return [
+        { label: `Acetaminophen (${acet.tR.toFixed(2)}) < Aspirin (${asp.tR.toFixed(2)})`, ok: acet.tR < asp.tR },
+        { label: `Worst Rs ≥ 1.50 (${isFinite(rs) ? rs.toFixed(2) : '—'})`, ok: allOut && isFinite(rs) && rs >= 1.5 },
         { label: `Aspirin (${asp.tR.toFixed(2)}) < Caffeine (${caff.tR.toFixed(2)})`, ok: asp.tR < caff.tR },
         { label: 'All 5 peaks eluted', ok: allOut },
       ];
@@ -58,8 +62,8 @@ const PRESETS = [
   },
   {
     id: 'uhplc', label: 'Fast UHPLC (1.8 µm)',
-    params: { ...DEFAULTS, length: 50, id: 2.1, dp: 1.8, flow: 0.5, gradTime: 4, runTime: 8, injVol: 2 },
-    why: '<b>Fast UHPLC:</b> shrinking to 1.8 µm particles on a short 50×2.1 mm column cuts run time in half with razor-sharp peaks — but pressure jumps because ΔP scales with 1/d².',
+    params: { ...DEFAULTS, length: 50, id: 2.1, dp: 1.8, flow: 0.5, dwellVol: 0.2, gradTime: 4, runTime: 6, injVol: 2 },
+    why: '<b>Fast UHPLC:</b> shrinking to 1.8 µm particles on a short 50×2.1 mm column cuts the run from 13 minutes to under 4, with peaks a few seconds wide. The price is pressure (ΔP scales with 1/d²). The pump’s mixer is small too (0.2 mL dwell volume); with a normal 1 mL one, this gradient would reach the column 2 minutes late.',
   },
   {
     id: 'ph-shift', label: 'pH shift (pH 5.5)',
@@ -91,6 +95,7 @@ const CONTROLS = [
   { key: 'gradStart', label: 'Gradient start', type: 'range', min: 5, max: 95, step: 1, unit: '%', show: (p) => p.mode === 'gradient' },
   { key: 'gradEnd', label: 'Gradient end', type: 'range', min: 5, max: 100, step: 1, unit: '%', show: (p) => p.mode === 'gradient' },
   { key: 'gradTime', label: 'Gradient time', type: 'range', min: 2, max: 40, step: 1, unit: ' min', show: (p) => p.mode === 'gradient' },
+  { key: 'dwellVol', label: 'Dwell volume (mixer to column)', type: 'range', min: 0.1, max: 3, step: 0.1, unit: ' mL', show: (p) => p.mode === 'gradient' },
   { key: 'pH', label: 'pH of the water (A)', type: 'range', min: 2, max: 8, step: 0.1, unit: '' },
   { group: 'Pump and column' },
   { key: 'flow', label: 'Flow rate', type: 'range', min: 0.1, max: 3, step: 0.05, unit: ' mL/min' },
@@ -104,7 +109,18 @@ const CONTROLS = [
   { key: 'runTime', label: 'Run time (plot length)', type: 'range', min: 5, max: 60, step: 1, unit: ' min' },
 ];
 
-const NUMERIC = new Set(['pctB', 'gradStart', 'gradEnd', 'gradTime', 'pH', 'flow', 'length', 'id', 'dp', 'temp', 'injVol', 'lambda', 'runTime']);
+const NUMERIC = new Set(['dwellVol', 'pctB', 'gradStart', 'gradEnd', 'gradTime', 'pH', 'flow', 'length', 'id', 'dp', 'temp', 'injVol', 'lambda', 'runTime']);
+
+// A value from a link: only what the matching control could have set.
+function fromLink(key, raw) {
+  const c = CONTROLS.find((q) => q.key === key);
+  if (!c) return undefined;
+  if (c.options) return c.options.map(([v]) => v).find((v) => String(v) === raw);
+  const x = Number(raw);
+  return raw.trim() && Number.isFinite(x) ? Math.min(c.max, Math.max(c.min, x)) : undefined;
+}
+
+let kept = null; // the method in use, so a look at another page does not lose it
 
 export function mount(el) {
   let p = { ...DEFAULTS };
@@ -112,11 +128,15 @@ export function mount(el) {
   const qIdx = location.hash.indexOf('?');
   if (qIdx !== -1) {
     const sp = new URLSearchParams(location.hash.slice(qIdx + 1));
+    focusKey = sp.get('focus');
+    if (focusKey && kept) p = { ...kept };
     for (const [k, v] of sp.entries()) {
-      if (k === 'focus') { focusKey = v; continue; }
-      if (k in DEFAULTS) p[k] = NUMERIC.has(k) ? Number(v) : v;
+      const good = fromLink(k, v);
+      if (good !== undefined) p[k] = good;
     }
-  }
+    if (p.gradEnd < p.gradStart) p.gradEnd = p.gradStart;
+  } else if (kept) p = { ...kept };
+  const isDefault = () => Object.keys(DEFAULTS).every((k) => p[k] === DEFAULTS[k]);
   let sim = simulate(p);
   let pinnedSim = null;
   let darkScope = false;
@@ -124,7 +144,7 @@ export function mount(el) {
   let lastKey = null;
   let dragging = false, dragTimer = 0;
   let prevSim = null;
-  let activePreset = qIdx !== -1 ? null : 'default';
+  let activePreset = isDefault() ? 'default' : null;
   let activeChallenge = null;
 
   el.innerHTML = `
@@ -154,15 +174,15 @@ export function mount(el) {
             </div>
           </div>
           <div id="plotWrap">
-            <canvas class="plot" id="plot" style="height:330px"></canvas>
-            <canvas class="plot" id="pressPlot" style="height:96px;margin-top:4px"></canvas>
+            <canvas class="plot" id="plot" role="img" aria-label="Chromatogram: detector signal over time. The peak table below lists the same peaks." style="height:330px"></canvas>
+            <canvas class="plot" id="pressPlot" role="img" aria-label="Pump pressure over time" style="height:96px;margin-top:4px"></canvas>
           </div>
-          <div class="why" id="why"><b>Try this:</b> hover over any peak to inspect t<sub>R</sub>, k, and width. Click <b>Pin snapshot to compare</b>, then drag the <b>pH</b> slider from 2.5 up to 6 and watch aspirin and ibuprofen sprint ahead of the dashed snapshot.</div>
+          <div class="why" id="why" aria-live="polite"><b>Try this:</b> hover over any peak to inspect t<sub>R</sub>, k, and width. Click <b>Pin snapshot to compare</b>, then drag the <b>pH</b> slider from 2.5 up to 6 and watch aspirin and ibuprofen sprint ahead of the dashed snapshot.</div>
           <div class="stats" id="stats"></div>
         </div>
         <div class="panel live-rest" style="margin-top:16px">
           <h2>Peak table</h2>
-          <p class="hint">Same numbers ChemStation reports, plus k and resolution (R<sub>s</sub>) so you can see why peaks separate or overlap.</p>
+          <p class="hint">Retention time, width, area, height and area % are what ChemStation’s Area Percent report prints. k and resolution (R<sub>s</sub>) show why peaks separate or overlap; ChemStation prints those in its Performance report.</p>
           <div class="table-wrap"><table class="results" id="results"></table></div>
           <details class="math">
             <summary>Show the math</summary>
@@ -182,8 +202,10 @@ export function mount(el) {
   const pressCanvas = el.querySelector('#pressPlot');
   const whyEl = el.querySelector('#why');
   const pinBtn = el.querySelector('#pinBtn');
+  const why = followControl(whyEl, ctl);
 
   function buildControls() {
+    why.goHome(); // the controls are about to be replaced
     let html = '';
     let open = false;
     for (const c of CONTROLS) {
@@ -329,7 +351,7 @@ export function mount(el) {
     drawPressure();
   });
 
-  ctl.addEventListener('input', (e) => { const k = e.target.dataset.key; if (k) set(k, e.target.value); });
+  ctl.addEventListener('input', (e) => { const k = e.target.dataset.key; if (!k) return; if (e.target.type !== 'range') dragging = false; set(k, e.target.value); });
   ctl.addEventListener('pointerup', () => { dragging = false; });
   ctl.addEventListener('click', (e) => {
     const b = e.target.closest('button');
@@ -342,7 +364,7 @@ export function mount(el) {
       whyEl.innerHTML = PRESETS[0].why;
       return;
     }
-    if (b.dataset.key) set(b.dataset.key, b.dataset.v);
+    if (b.dataset.key) { dragging = false; set(b.dataset.key, b.dataset.v); }
   });
 
   canvas.addEventListener('mousemove', (e) => {
@@ -361,7 +383,7 @@ export function mount(el) {
     const box = plotBox(w);
     const bottom = h - 32, plotH = bottom - box.top;
     const T = p.runTime;
-    const n = 900;
+    const n = Math.min(6000, Math.max(900, Math.ceil(T / Math.min(...sim.peaks.map((q) => q.sigma)) * 4))); // enough points to reach the top of the sharpest peak
     const ys = [], pinYs = [];
     let yMax = 25;
     for (let i = 0; i <= n; i++) {
@@ -573,8 +595,9 @@ export function mount(el) {
   }
 
   function renderTable() {
+    const total = sim.peaks.filter((q) => q.eluted).reduce((s, q) => s + q.area, 0);
     el.querySelector('#results').innerHTML = `
-      <tr><th>Compound</th><th>tR (min)</th><th>k</th><th>Width ½ (s)</th><th>Area</th><th>Rs to next</th></tr>
+      <tr><th>Compound</th><th>tR (min)</th><th>k</th><th>Width ½ (min)</th><th>Area</th><th>Height</th><th>Area %</th><th>Rs to next</th></tr>
       ${sim.sorted.map((pk, idx) => {
         const nextEluted = sim.sorted[idx + 1]?.eluted;
         const showRs = pk.eluted && nextEluted && pk.rsNext != null;
@@ -582,8 +605,10 @@ export function mount(el) {
           <td><span class="swatch" style="background:${pk.compound.color}"></span>${pk.compound.name}</td>
           <td>${pk.eluted ? pk.tR.toFixed(2) : `<span class="warn">&gt; ${p.runTime}</span>`}</td>
           <td>${pk.eluted ? pk.k.toFixed(2) : '—'}</td>
-          <td>${pk.eluted ? (pk.w50 * 60).toFixed(1) : '—'}</td>
+          <td>${pk.eluted ? pk.w50.toFixed(4) : '—'}</td>
           <td>${pk.eluted ? Math.round(pk.area) : '—'}</td>
+          <td>${pk.eluted ? Math.round(pk.height) : '—'}</td>
+          <td>${pk.eluted ? (pk.area / total * 100).toFixed(1) : '—'}</td>
           <td class="${showRs && pk.rsNext < 1.5 ? 'warn' : ''}">${showRs ? pk.rsNext.toFixed(2) : '—'}</td></tr>`;
       }).join('')}`;
   }
@@ -593,13 +618,13 @@ export function mount(el) {
     whyEl.innerHTML = explain(lastKey, prevSim, sim);
   }
 
-  function renderAll() { drawPlot(); drawPressure(); renderStats(); renderTable(); renderWhy(); renderChallenge(); }
+  function renderAll() { kept = p; drawPlot(); drawPressure(); renderStats(); renderTable(); renderWhy(); renderChallenge(); }
 
   buildControls();
   renderAll();
   mountQuiz(el, 'simulator');
   if (focusKey) {
-    const targetWrap = ctl.querySelector(`[data-wrap="${focusKey}"]`);
+    const targetWrap = [...ctl.querySelectorAll('[data-wrap]')].find((q) => q.dataset.wrap === focusKey);
     if (targetWrap) {
       targetWrap.classList.add('ctl-highlight');
       targetWrap.querySelector('input, select, button')?.focus({ preventScroll: true });
@@ -608,7 +633,7 @@ export function mount(el) {
   }
   const onResize = () => { drawPlot(); drawPressure(); };
   window.addEventListener('resize', onResize);
-  return () => { clearTimeout(dragTimer); window.removeEventListener('resize', onResize); };
+  return () => { why.stop(); clearTimeout(dragTimer); window.removeEventListener('resize', onResize); };
 }
 
 function niceStep(x) {
@@ -621,6 +646,12 @@ function niceStep(x) {
 function byId(sim, id) { return sim.peaks.find((q) => q.compound.id === id); }
 function dir(a, b, up = 'rose', down = 'fell') { return b > a ? up : down; }
 function fmt(x, d = 2) { return Number(x).toFixed(d); }
+
+function areaChange(a, b) {
+  const grew = b.peaks.filter((q, i) => q.area > a.peaks[i].area * 1.02).length, shrank = b.peaks.filter((q, i) => q.area < a.peaks[i].area * 0.98).length;
+  const n = (x) => `${x} peak${x === 1 ? '' : 's'}`;
+  return grew && shrank ? `${n(grew)} grew and ${shrank} shrank` : grew ? `${n(grew)} grew` : shrank ? `${n(shrank)} shrank` : 'the peaks hardly changed';
+}
 
 function explain(key, a, b) {
   const pa = a.params, pb = b.params;
@@ -647,16 +678,24 @@ function explain(key, a, b) {
       return `<b>Why:</b> ${pb.flow > pa.flow ? 'faster' : 'slower'} flow pushes the column volume through ${pb.flow > pa.flow ? 'sooner' : 'more slowly'}, so t₀ ${dir(a.geo.t0, b.geo.t0)} to ${fmt(b.geo.t0)} min. Pressure scales directly with flow: ${Math.round(a.pressure)} → ${Math.round(b.pressure)} bar. Plate count ${dir(a.N, b.N)} from ${Math.round(a.N).toLocaleString()} to ${Math.round(b.N).toLocaleString()} (see Module 2 for the van Deemter sweet spot). Peak areas ${dir(b.params.flow, a.params.flow)} too: the detector sees concentration, and at ${pb.flow > pa.flow ? 'faster flow each band spends less time' : 'slower flow each band spends longer'} in the cell. Standards and samples must run at the same flow, or the amounts come out wrong.`;
     case 'length': {
       const longer = pb.length > pa.length;
-      const lastA = Math.max(...a.peaks.map((q) => q.tR)), lastB = Math.max(...b.peaks.map((q) => q.tR));
+      const last = (s) => s.sorted[s.sorted.length - 1];
+      if (!last(a).eluted || !last(b).eluted) return `<b>Why:</b> a ${longer ? 'longer' : 'shorter'} column gives ${longer ? 'more' : 'fewer'} plates (${Math.round(a.N).toLocaleString()} → ${Math.round(b.N).toLocaleString()}), and pressure and dead time change in step with length (${Math.round(a.pressure)} → ${Math.round(b.pressure)} bar). The recording stops at ${pb.runTime} minutes, before every peak is out. Raise the run time to see them all.`;
+      const lastA = last(a).tR, lastB = last(b).tR;
       const base = `<b>Why:</b> a ${longer ? 'longer' : 'shorter'} column gives ${longer ? 'more' : 'fewer'} plates (${Math.round(a.N).toLocaleString()} → ${Math.round(b.N).toLocaleString()}), and pressure and dead time change in step with length (${Math.round(a.pressure)} → ${Math.round(b.pressure)} bar). `;
       return base + (pb.mode === 'gradient'
         ? `The peaks move less than you might expect: the last one went from ${fmt(lastA)} to ${fmt(lastB)} min, and worst resolution from ${fmt(worstResolution(a).rs)} to ${fmt(worstResolution(b).rs)}. The gradient still takes ${pb.gradTime} minutes, and it is the rising solvent that releases each compound. To get the benefit of a longer column, make the gradient longer in proportion.`
         : `With a fixed solvent, run time changes in step too (last peak ${fmt(lastA, 1)} → ${fmt(lastB, 1)} min), but resolution grows only with √length, so doubling the column buys about 40% more.`);
     }
     case 'id':
-      return `<b>Why:</b> at the same flow rate, a narrower tube pushes liquid faster, so peaks elute sooner and pressure jumps (${Math.round(a.pressure)} → ${Math.round(b.pressure)} bar). Narrow 2.1 mm columns normally run at 0.2–0.4 mL/min. The same sample is then dissolved in far less liquid, so peaks are taller and you use less solvent.`;
+      return pb.id < pa.id
+        ? `<b>Why:</b> at the same flow rate, liquid has to move faster through a narrower tube, so dead time shrinks (${fmt(a.geo.t0)} → ${fmt(b.geo.t0)} min), peaks come out sooner and pressure climbs (${Math.round(a.pressure)} → ${Math.round(b.pressure)} bar). Narrow 2.1 mm columns normally run at 0.2–0.4 mL/min. At that flow the same sample is dissolved in far less liquid, so peaks are taller and you use less solvent.`
+        : `<b>Why:</b> at the same flow rate, liquid moves more slowly through a wider tube, so dead time grows (${fmt(a.geo.t0)} → ${fmt(b.geo.t0)} min), peaks come out later and pressure falls (${Math.round(a.pressure)} → ${Math.round(b.pressure)} bar). To keep the same speed, a wider column needs more flow: four times the cross-section takes four times the flow, and four times the solvent.`;
     case 'dp':
-      return `<b>Why:</b> smaller particles shorten diffusion trips inside pores, sharpening peaks: plates went from ${Math.round(a.N).toLocaleString()} to ${Math.round(b.N).toLocaleString()}. The trade-off is backpressure scaling with 1/d² (${Math.round(a.pressure)} → ${Math.round(b.pressure)} bar).`;
+      return pb.dp < pa.dp
+        ? `<b>Why:</b> smaller particles shorten the trips in and out of the pores and even out the paths between beads, so peaks get sharper: plates went from ${Math.round(a.N).toLocaleString()} to ${Math.round(b.N).toLocaleString()}. The price is narrower gaps, and pressure that grows with 1/d² (${Math.round(a.pressure)} → ${Math.round(b.pressure)} bar).`
+        : `<b>Why:</b> bigger particles mean longer trips in and out of the pores and more uneven paths between beads, so peaks get wider: plates went from ${Math.round(a.N).toLocaleString()} to ${Math.round(b.N).toLocaleString()}. What you gain is wide gaps and low pressure (${Math.round(a.pressure)} → ${Math.round(b.pressure)} bar).`;
+    case 'dwellVol':
+      return `<b>Why:</b> the pump mixes A and B upstream, and the new mix has to fill the mixer and tubing before the column feels it. At ${fmt(pb.flow)} mL/min, ${fmt(pb.dwellVol, 1)} mL takes ${fmt(pb.dwellVol / pb.flow, 1)} min, so the gradient reaches the column that much late and ${pb.dwellVol > pa.dwellVol ? 'every peak waits longer' : 'peaks come out sooner'}. ${caffLine} This is why the same gradient method can give different retention times on two instruments.`;
     case 'temp': {
       const warmer = pb.temp > pa.temp;
       return `<b>Why:</b> ${warmer ? 'warmer liquid is thinner' : 'cooler liquid is thicker'}, so pressure ${dir(a.pressure, b.pressure, 'rose', 'dropped')} from ${Math.round(a.pressure)} to ${Math.round(b.pressure)} bar, and diffusion ${warmer ? 'speeds up' : 'slows down'}. ${warmer ? 'Warmer' : 'Cooler'} molecules ${warmer ? 'spend less of their time on the C18 (sticking releases heat, so warmth works against it)' : 'spend more of their time on the C18'}, so retention ${dir(caffA.tR, caffB.tR, 'increased', 'dropped')}. ${caffLine} That is why a stable column oven is essential.`;
@@ -666,7 +705,7 @@ function explain(key, a, b) {
       return `<b>Why:</b> peak area tracks total mass injected, so areas ${bigger ? 'grew' : 'shrank'} in proportion to volume. Because the injection itself is a liquid plug, a ${bigger ? 'larger plug widens' : 'smaller plug sharpens'} early narrow peaks: the first peak’s width went from ${fmt(a.sorted[0].w50 * 60, 1)} to ${fmt(b.sorted[0].w50 * 60, 1)} s.`;
     }
     case 'lambda':
-      return `<b>Why:</b> Beer–Lambert law (A = ε · path · concentration) depends on each compound’s wavelength spectrum: the main bands are near 245 nm for acetaminophen, 273 nm for caffeine and 222 nm for ibuprofen. Concentrations did not change, only how strongly each compound absorbs at ${pb.lambda} nm.${pb.lambda < 212 ? ' Down here nearly everything absorbs strongly, including solvents and impurities, so you gain signal but lose the ability to tell compounds apart.' : ''}`;
+      return `<b>Why:</b> Beer–Lambert law (A = ε · path · concentration) depends on each compound’s wavelength spectrum: the main bands are near 245 nm for acetaminophen, 273 nm for caffeine and 222 nm for ibuprofen. Concentrations did not change, only how strongly each compound absorbs: at ${pb.lambda} nm ${areaChange(a, b)}.${pb.lambda < 212 ? ' Down here nearly everything absorbs, including solvents and impurities, so a peak tells you less about what it is.' : ''}`;
     case 'runTime':
       return `<b>Tip:</b> run time only sets how long you record. Any compound still on the column when the run stops can elute during the <i>next</i> injection as a wide ghost peak.`;
     default:

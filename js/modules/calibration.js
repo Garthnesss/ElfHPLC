@@ -1,11 +1,11 @@
 import { DEFAULTS, simulate } from '../chem.js';
 import { setupCanvas, haloText } from '../plot.js';
-import { syncAllRanges } from '../ui.js';
+import { syncAllRanges, followControl } from '../ui.js';
 
 const STD_DEFAULTS = [10, 25, 50, 100, 200]; // µg/mL
 const WHY_TOPICS = {
   beer: `<b>Beer–Lambert law:</b> absorbance is proportional to concentration (A = ε · b · c). As a peak flows through the UV cell, adding up absorbance over time gives the <b>peak area</b>, which scales linearly with concentration. This only holds at a constant flow rate: at half the flow, a band spends twice as long in the cell and its area doubles.`,
-  area: `<b>Why area beats height:</b> if a column ages slightly, temperature shifts, or injection volume widens the peak, peak <i>height</i> drops while width grows. Total <i>area</i> stays constant because the same number of molecules still crossed the detector.`,
+  area: `<b>Why area beats height:</b> when a column ages or a fitting leaves a small gap, the peak spreads: its <i>height</i> drops while its width grows. Its <i>area</i> stays the same, because the same number of molecules still crossed the detector.`,
   bracket: `<b>Why bracketing standards matter:</b> always keep your unknown between your lowest and highest standards. Extrapolating past the top standard risks hitting detector saturation (where Beer–Lambert bends) or magnifying small slope errors.`,
   istd: `<b>Internal vs external standard:</b> external calibration (shown here) relies on identical injection volume and sample prep every run. Adding a known amount of an <i>internal standard</i> to every vial cancels out injection-volume drift and evaporation because you plot the <b>area ratio</b> instead of raw area.`,
 };
@@ -36,7 +36,7 @@ export function mount(el) {
         <fieldset>
           <legend>5 Calibration Standards (µg/mL)</legend>
           ${stdConcs.map((c, i) => `
-            <div style="margin-top:8px">
+            <div class="ctl-row" style="margin-top:8px">
               <label for="std_${i}">
                 <input type="checkbox" data-inj="${i}" checked style="margin-right:5px">
                 Std ${i + 1} <span class="val" id="stdv_${i}">${c} µg/mL</span>
@@ -50,8 +50,8 @@ export function mount(el) {
 
         <fieldset>
           <legend>Pipetting Error Simulator</legend>
-          <label for="pipErr">Std 5 pipetting error <span class="val" id="pipErrV">0%</span></label>
-          <input id="pipErr" type="range" min="-10" max="10" step="1" value="0">
+          <div class="ctl-row"><label for="pipErr">Std 5 pipetting error <span class="val" id="pipErrV">0%</span></label>
+          <input id="pipErr" type="range" min="-10" max="10" step="1" value="0"></div>
           <div class="btn-row">
             <button class="btn" id="err2">+2% error</button>
             <button class="btn" id="err0">0% (exact)</button>
@@ -64,7 +64,11 @@ export function mount(el) {
             <button class="btn primary" id="newUnk" style="flex:1">Inject new unknown</button>
             <button class="btn" id="resetInt">Reset baseline</button>
           </div>
-          <p class="hint" style="margin:8px 0 0">Drag the left/right orange markers on the “Unknown peak” plot to move the integration baseline.</p>
+          <div class="ctl-row"><label for="mkStart">Start marker <span class="val" id="mkStartV"></span></label>
+          <input id="mkStart" type="range" step="0.005"></div>
+          <div class="ctl-row"><label for="mkEnd">End marker <span class="val" id="mkEndV"></span></label>
+          <input id="mkEnd" type="range" step="0.005"></div>
+          <p class="hint" style="margin:8px 0 0">Where the integration starts and stops. You can also drag the orange markers on the “Unknown peak” plot.</p>
         </fieldset>
       </div>
 
@@ -72,12 +76,12 @@ export function mount(el) {
         <div class="grid two live-first">
           <div class="panel">
             <h2>Calibration curve (Area vs Conc.)</h2>
-            <canvas class="plot" id="calPlot" style="height:270px"></canvas>
+            <canvas class="plot" id="calPlot" role="img" aria-label="Calibration line: peak area against concentration" style="height:270px"></canvas>
             <div class="stats" id="calStats"></div>
           </div>
           <div class="panel">
             <h2>Unknown peak (drag baseline handles)</h2>
-            <canvas class="plot" id="peakPlot" style="height:270px;cursor:ew-resize"></canvas>
+            <canvas class="plot" id="peakPlot" role="img" aria-label="The unknown’s peak with start and end markers. The two marker sliders move them." style="height:270px;touch-action:pan-y"></canvas>
             <div class="stats" id="unkStats"></div>
           </div>
         </div>
@@ -166,7 +170,19 @@ export function mount(el) {
     return { tMin: caff.tR - 5.2 * caff.sigma, tMax: caff.tR + 5.2 * caff.sigma };
   }
 
+  // The two marker sliders do the same as dragging on the plot, for keyboards and small screens.
+  function syncMarkers() {
+    const { tMin, tMax } = peakWindow();
+    for (const [id, t] of [['mkStart', intStart], ['mkEnd', intEnd]]) {
+      const r = el.querySelector(`#${id}`);
+      r.min = tMin.toFixed(3); r.max = tMax.toFixed(3); r.value = t;
+      el.querySelector(`#${id}V`).textContent = `${t.toFixed(2)} min`;
+    }
+    syncAllRanges(el);
+  }
+
   function drawAll() {
+    syncMarkers();
     const pts = getStandardPoints();
     const fit = fitLine(pts);
     const unkArea = integrateUnknown();
@@ -279,8 +295,8 @@ export function mount(el) {
         ctx.beginPath(); ctx.moveTo(hx, top); ctx.lineTo(hx, bottom); ctx.stroke();
         ctx.fillStyle = '#ea580c'; ctx.beginPath(); ctx.arc(hx, hy, 6.5, 0, Math.PI * 2); ctx.fill();
         ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
-        ctx.fillStyle = '#c2410c'; ctx.font = '600 10.5px system-ui'; ctx.textAlign = 'center';
-        ctx.fillText(lbl, hx, top + 10);
+        ctx.fillStyle = '#c2410c'; ctx.font = '600 10.5px system-ui'; ctx.textAlign = lbl === 'Start' ? 'right' : 'left';
+        haloText(ctx, lbl, hx + (lbl === 'Start' ? -5 : 5), top + 10);
       }
     }
 
@@ -307,6 +323,7 @@ export function mount(el) {
     const t0 = Math.min(intStart, intEnd), t1 = Math.max(intStart, intEnd);
     const cut = t0 > caff.tR - 2.8 * caff.sigma || t1 < caff.tR + 2.8 * caff.sigma;
     if (cut) return `<b>Why the baseline matters:</b> your markers cut off part of the peak, so its area is too small and the result is off by ${shownErr}%. The standards were integrated in full. Integrate samples and standards the same way.`;
+    if (unkCalc == null) return `<b>Why standards must be right:</b> the error in Std 5 is so large that the line slopes downward, as if more caffeine gave less signal. No amount can be read from it.`;
     if (unkCalc < lo || unkCalc > hi) return `<b>Why bracketing matters:</b> the unknown (${unkCalc.toFixed(1)} µg/mL) lies outside your standards (${lo}–${hi} µg/mL). The line has not been tested there, so you are guessing that it stays straight.`;
     if (pipetteErrPct !== 0 && injected[4]) return `<b>Why pipetting matters:</b> Std 5 really holds ${pipetteErrPct > 0 ? 'more' : 'less'} than its label says, by ${Math.abs(pipetteErrPct)}%. It sits at the end of the line, so it tilts the whole line, and the unknown comes out ${shownErr}% off. ${fit.r2 >= 0.999 ? `R² still looks fine (${fit.r2.toFixed(5)}), so a good R² does not prove the standards were right.` : 'R² drops as well, which is your warning.'}`;
     if (pts.length === 2) return `<b>Why more than two:</b> any two points make a perfect line, so R² = 1 tells you nothing here. A third standard is what shows whether the response is really straight.`;
@@ -320,20 +337,34 @@ export function mount(el) {
     const frac = Math.min(1, Math.max(0, (e.clientX - r.left - left) / (right - left)));
     return tMin + frac * (tMax - tMin);
   }
+  // Only a press on a marker grabs it, so scrolling past the plot on a phone changes nothing.
+  const GRAB = 24; // px
+  let grabOffset = 0;
+  function markerNear(e) {
+    const { tMin, tMax } = peakWindow();
+    const perPx = (tMax - tMin) / (peakCanvas.getBoundingClientRect().width - 60);
+    const t = tFromEvent(e), ds = Math.abs(t - intStart), de = Math.abs(t - intEnd);
+    return Math.min(ds, de) > GRAB * perPx ? null : ds <= de ? 'start' : 'end';
+  }
+  let before = null;
   peakCanvas.addEventListener('pointerdown', (e) => {
-    const t = tFromEvent(e);
-    dragging = Math.abs(t - intStart) <= Math.abs(t - intEnd) ? 'start' : 'end';
+    dragging = markerNear(e);
+    if (!dragging) return;
+    before = [intStart, intEnd];
+    grabOffset = (dragging === 'start' ? intStart : intEnd) - tFromEvent(e);
     peakCanvas.setPointerCapture(e.pointerId);
-    if (dragging === 'start') intStart = t; else intEnd = t;
-    drawAll();
   });
   peakCanvas.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
-    const t = tFromEvent(e);
+    if (!dragging) { peakCanvas.style.cursor = markerNear(e) ? 'ew-resize' : 'default'; return; }
+    const { tMin, tMax } = peakWindow();
+    const t = Math.min(tMax, Math.max(tMin, tFromEvent(e) + grabOffset));
     if (dragging === 'start') intStart = t; else intEnd = t;
     drawAll();
   });
   peakCanvas.addEventListener('pointerup', () => { dragging = null; });
+  peakCanvas.addEventListener('pointercancel', () => { // the browser took over to scroll
+    if (dragging) { [intStart, intEnd] = before; dragging = null; drawAll(); }
+  });
 
   el.addEventListener('input', (e) => {
     if (e.target.dataset.std != null) {
@@ -341,6 +372,9 @@ export function mount(el) {
       stdConcs[i] = Number(e.target.value);
       el.querySelector(`#stdv_${i}`).textContent = `${stdConcs[i]} µg/mL`;
       syncAllRanges(el);
+      drawAll();
+    } else if (e.target.id === 'mkStart' || e.target.id === 'mkEnd') {
+      if (e.target.id === 'mkStart') intStart = Number(e.target.value); else intEnd = Number(e.target.value);
       drawAll();
     } else if (e.target.id === 'pipErr') {
       pipetteErrPct = Number(e.target.value);
@@ -372,6 +406,7 @@ export function mount(el) {
       el.querySelector(`#stdv_${i}`).textContent = `${c} µg/mL`;
       el.querySelector(`[data-inj="${i}"]`).checked = true;
     });
+    pipetteErrPct = 0; pipErrEl.value = 0; el.querySelector('#pipErrV').textContent = '0%';
     syncAllRanges(el); drawAll();
   });
   el.querySelector('#newUnk').addEventListener('click', () => {
@@ -393,9 +428,10 @@ export function mount(el) {
     el.querySelector('#whyBox').innerHTML = WHY_TOPICS[activeTopic];
   });
 
+  const why = followControl(el.querySelector('#calNow'), el.querySelector('.controls'));
   const onResize = () => drawAll();
   window.addEventListener('resize', onResize);
   syncAllRanges(el);
   drawAll();
-  return () => window.removeEventListener('resize', onResize);
+  return () => { why.stop(); window.removeEventListener('resize', onResize); };
 }

@@ -48,10 +48,10 @@ const HABITS = [
     tab: 'Equilibrate gradient',
     goodTitle: 'Did it: flushed 10 column volumes at 20% B',
     badTitle: 'Skipped it: injected before column returned to 20% B',
-    why: '<b>Why equilibrate before a gradient?</b> At the end of the previous run, the column was full of 90% ACN. If you inject the next sample before flushing 5–10 column volumes of starting 20% ACN through the column, the first peaks experience a stronger mobile phase and elute noticeably earlier — ruining retention time reproducibility on Injection #1.',
+    why: '<b>Why equilibrate before a gradient?</b> At the end of the previous run, the column was full of 90% ACN. If you inject the next sample before flushing 5–10 column volumes of starting 20% ACN through the column, the early peaks meet leftover strong solvent and come out much sooner. The late peaks hardly notice: they were going to wait for the strong part of the gradient anyway. So the first injection of a sequence does not match the rest.',
     math: 'Equilibration volume V<sub>eq</sub> ≈ 5–10 × V<sub>m</sub> + V<sub>dwell</sub>. For a 150×4.6 mm column (V<sub>m</sub> ≈ 1.6 mL), that is 8–16 mL plus the ~1 mL dwell volume: about 9–17 minutes at 1.0 mL/min.',
     base: { ...DEFAULTS, runTime: 16 },
-    badParams: { ...DEFAULTS, gradStart: 42, runTime: 16 },
+    badParams: { ...DEFAULTS, leftoverB: 16, runTime: 16 },
   },
 ];
 
@@ -110,12 +110,12 @@ export function mount(el) {
       <div class="grid two">
         <div class="panel">
           <div class="ts-head"><h3 style="color:var(--good)">✓ ${h.goodTitle}</h3></div>
-          <canvas class="plot" id="goodPlot" style="height:240px"></canvas>
+          <canvas class="plot" id="goodPlot" role="img" aria-label="Chromatogram when the step was done" style="height:240px"></canvas>
           ${h.showPressure ? `<canvas class="plot" id="goodPress" style="height:88px;margin-top:4px"></canvas>` : ''}
         </div>
         <div class="panel">
           <div class="ts-head"><h3 style="color:var(--warn)">✗ ${h.badTitle}</h3></div>
-          <canvas class="plot" id="badPlot" style="height:240px"></canvas>
+          <canvas class="plot" id="badPlot" role="img" aria-label="Chromatogram when the step was skipped" style="height:240px"></canvas>
           ${h.showPressure ? `<canvas class="plot" id="badPress" style="height:88px;margin-top:4px"></canvas>` : ''}
         </div>
       </div>
@@ -123,7 +123,7 @@ export function mount(el) {
       ${h.showBubbles ? `
         <div class="panel" style="margin-top:16px">
           <h3>Live cutaway: what happens in the UV flow cell without degassing</h3>
-          <canvas class="plot plot-dark" id="bubbleCanvas" style="height:150px"></canvas>
+          <canvas class="plot plot-dark" id="bubbleCanvas" role="img" aria-label="Animation of bubbles in the flow cell" style="height:150px"></canvas>
         </div>` : ''}
 
       ${h.showCreep ? `
@@ -133,7 +133,7 @@ export function mount(el) {
             <button class="btn primary" id="playCreep">${playing ? 'Pause' : 'Play 50 injections'}</button>
           </div>
           <input id="injSlider" type="range" min="1" max="50" step="1" value="${injCount}">
-          <canvas class="plot" id="creepPlot" style="height:180px;margin-top:8px"></canvas>
+          <canvas class="plot" id="creepPlot" role="img" aria-label="Pressure rising over 50 injections" style="height:180px;margin-top:8px"></canvas>
         </div>` : ''}
 
       <div class="why">${h.why}</div>

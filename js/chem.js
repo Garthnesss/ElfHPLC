@@ -5,19 +5,21 @@
 export const COMPOUNDS = [
   // logkw: log k in 100% water; S: how fast log k falls as organic rises.
   // type/pKa: acids lose retention when they ionize (pH above pKa).
-  // lambdaMax (nm) and eps (relative absorbance) drive the UV detector. lambdaMax is the main band a
-  // method usually uses; lowUV is how much stronger the compound absorbs in the far UV (~200 nm).
+  // lambdaMax (nm) and eps (relative absorbance) drive the UV detector. bands: [center nm, width toward
+  // shorter waves, width toward longer waves, height]; lowUV: how much stronger it absorbs near 200 nm,
+  // and how far (nm) that reaches. Shaped after published spectra: caffeine dips near 245 nm and is
+  // finished by 300; aspirin and ibuprofen are nearly blind at 254.
   // ink / inkDark are readable text versions of color on light and dark plots.
-  { id: 'acet', name: 'Acetaminophen', color: '#e4572e', logkw: 0.95, S: 3.4, type: 'neutral', lambdaMax: 245, eps: 1.0, lowUV: 1.8, ink: '#b83a17', inkDark: '#f58a6b', conc: 1.0 },
-  { id: 'caff', name: 'Caffeine', color: '#2a9d8f', logkw: 1.35, S: 3.6, type: 'neutral', lambdaMax: 273, eps: 0.9, lowUV: 3.0, ink: '#1b7469', inkDark: '#4fc3b5', conc: 1.0 },
-  { id: 'asp', name: 'Aspirin', color: '#f3a712', logkw: 2.0, S: 3.6, type: 'acid', pKa: 3.5, lambdaMax: 228, eps: 0.8, lowUV: 2.5, ink: '#8f5f00', inkDark: '#f3a712', conc: 1.0 },
-  { id: 'mpb', name: 'Methylparaben', color: '#669bbc', logkw: 2.2, S: 3.5, type: 'neutral', lambdaMax: 256, eps: 1.1, lowUV: 1.2, ink: '#2f6690', inkDark: '#8fbbd6', conc: 0.8 },
-  { id: 'ibu', name: 'Ibuprofen', color: '#7b2d8b', logkw: 3.1, S: 3.7, type: 'acid', pKa: 4.4, lambdaMax: 222, eps: 0.6, lowUV: 3.0, ink: '#7b2d8b', inkDark: '#d29ade', conc: 1.2 },
+  { id: 'acet', name: 'Acetaminophen', color: '#e4572e', logkw: 0.95, S: 3.4, type: 'neutral', lambdaMax: 245, eps: 1.0, bands: [[245, 16, 20, 1]], lowUV: [1.8, 8], ink: '#b83a17', inkDark: '#f58a6b', conc: 1.0 },
+  { id: 'caff', name: 'Caffeine', color: '#2a9d8f', logkw: 1.35, S: 3.6, type: 'neutral', lambdaMax: 273, eps: 0.9, bands: [[273, 15, 10, 1]], lowUV: [2.5, 16], ink: '#1b7469', inkDark: '#4fc3b5', conc: 1.3 },
+  { id: 'asp', name: 'Aspirin', color: '#f3a712', logkw: 2.0, S: 3.6, type: 'acid', pKa: 3.5, lambdaMax: 228, eps: 0.8, bands: [[228, 14, 13, 1], [276, 10, 8, 0.14]], lowUV: [2.5, 8], ink: '#8f5f00', inkDark: '#f3a712', conc: 1.0 },
+  { id: 'mpb', name: 'Methylparaben', color: '#669bbc', logkw: 2.2, S: 3.5, type: 'neutral', lambdaMax: 256, eps: 1.1, bands: [[256, 18, 15, 1]], lowUV: [1.2, 9], ink: '#2f6690', inkDark: '#8fbbd6', conc: 1.0 },
+  { id: 'ibu', name: 'Ibuprofen', color: '#7b2d8b', logkw: 3.1, S: 3.7, type: 'acid', pKa: 4.4, lambdaMax: 222, eps: 0.6, bands: [[222, 13, 11, 1], [264, 9, 6, 0.04]], lowUV: [3.0, 8], ink: '#7b2d8b', inkDark: '#d29ade', conc: 1.2 },
 ];
 
 // A basic drug used by the tailing card. It is not in the standard five-compound mix. logkw is set so
 // that it comes out alone, between caffeine and methylparaben, where its tail is easy to see.
-export const BASE_COMPOUND = { id: 'ami', name: 'Amitriptyline', color: '#db2777', logkw: 3.3, S: 3.9, type: 'base', pKa: 9.4, lambdaMax: 239, eps: 0.9, lowUV: 2.0, ink: '#a21158', inkDark: '#f28ab9', conc: 1.0 };
+export const BASE_COMPOUND = { id: 'ami', name: 'Amitriptyline', color: '#db2777', logkw: 3.3, S: 3.9, type: 'base', pKa: 9.4, lambdaMax: 239, eps: 0.9, bands: [[239, 16, 20, 1]], lowUV: [2.0, 9], ink: '#a21158', inkDark: '#f28ab9', conc: 1.0 };
 
 // uvCutoff: wavelength where 1 cm of the pure solvent absorbs 1 AU. uvDecay: log10 drop per nm above it.
 export const SOLVENTS = {
@@ -37,14 +39,14 @@ export const DEFAULTS = {
   dp: 5,                   // particle size, µm
   temp: 30,                // °C
   pH: 2.5,
-  lambda: 254,             // nm
+  lambda: 230,             // nm; aspirin and ibuprofen barely show at 254
   injVol: 10,              // µL
   runTime: 20,             // min
 };
 
 const TOTAL_POROSITY = 0.65;
 const FLOW_RESISTANCE = 1500; // dimensionless, packed bed
-const VD_A = 1.0, VD_B = 2.0, VD_C = 0.05; // reduced van Deemter coefficients
+const VD_A = 1.5, VD_B = 2.0, VD_C = 0.05; // reduced van Deemter coefficients
 
 // Viscosity of the water/organic mix in cP (mixtures are thicker than either pure solvent).
 export function viscosity(phi, solventKey, temp) {
@@ -67,19 +69,17 @@ export function fractionNeutral(c, pH) {
 // How strongly a compound absorbs at a wavelength, relative to eps at its main band.
 // Below ~210 nm nearly every ring or double bond absorbs, so the signal rises again.
 export function absorptivity(c, lambda) {
-  const raw = (l) => {
-    const main = Math.exp(-Math.pow(l - c.lambdaMax, 2) / (2 * 28 * 28));
-    const farUV = c.lowUV * Math.exp(-Math.pow(Math.max(0, l - 197), 2) / (2 * 7 * 7));
-    return 0.96 * main + 0.04 + farUV;
-  };
+  const bell = (d, w) => Math.exp(-d * d / (2 * w * w));
+  const raw = (l) => c.bands.reduce((sum, [at, wShort, wLong, h]) => sum + h * bell(l - at, l < at ? wShort : wLong), 0)
+    + c.lowUV[0] * bell(Math.max(0, l - 197), c.lowUV[1]);
   return c.eps * raw(lambda) / raw(c.lambdaMax);
 }
 
-// Where a pressure sits against real pumps. Limits: ~400 bar HPLC, ~600 bar, ~1,300 bar UHPLC.
+// Where a pressure sits against real pumps. Limits: ~400 bar HPLC, ~600 bar, 1,000 to 1,500 bar UHPLC.
 export function pressureStatus(bar) {
   if (bar <= 400) return { level: 'ok', label: 'normal HPLC range' };
-  if (bar <= 1300) return { level: 'bad', label: bar <= 600 ? 'over a 400 bar pump' : 'needs a UHPLC system' };
-  return { level: 'over', label: 'beyond any instrument' };
+  if (bar <= 1500) return { level: 'bad', label: bar <= 600 ? 'over a 400 bar pump' : 'needs a UHPLC system' };
+  return { level: 'over', label: 'beyond today’s pumps' };
 }
 
 // Worst resolution among the peaks that came out, plus how many never did.
@@ -106,8 +106,13 @@ export function columnGeometry(p) {
   return { L, area, Vm, t0 };
 }
 
-// Organic fraction (0..1) of the solvent that left the pump at time t (min), after the dwell delay.
+// Organic fraction (0..1) of the solvent entering the column at time t (min), after the dwell delay.
+// leftoverB: extra % organic still in the column and tubing from the last run, if it was not flushed out.
 export function phiProgram(p, t) {
+  const left = p.leftoverB ? p.leftoverB / 100 * Math.exp(-Math.max(0, t - p.dwellVol / p.flow) / 0.6) : 0;
+  return Math.min(1, programmed(p, t) + left);
+}
+function programmed(p, t) {
   if (p.mode === 'isocratic') return p.pctB / 100;
   const tDwell = p.dwellVol / p.flow;
   const tt = t - tDwell;

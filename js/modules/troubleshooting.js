@@ -1,5 +1,6 @@
 import { COMPOUNDS, BASE_COMPOUND, DEFAULTS, simulate, signalAt, pressureAt, phiProgram } from '../chem.js';
 import { setupCanvas, drawPeakLabels } from '../plot.js';
+import { load, save } from '../store.js';
 
 const STORAGE_KEY = 'elfhplc_troubleshooting_v1';
 const BASE_METHOD = { ...DEFAULTS, runTime: 16 };
@@ -23,7 +24,7 @@ const CARDS = [
         id: 'temp-high',
         label: 'Column oven temperature is too high',
         correct: true,
-        why: 'Warmer mobile phase has lower viscosity (so backpressure falls) and molecules spend less of their time on the C18 (sticking releases heat, so warmth works against it), shifting every peak earlier by roughly 1–2% per °C.',
+        why: 'Warmer mobile phase has lower viscosity (so backpressure falls) and molecules spend less of their time on the C18 (sticking releases heat, so warmth works against it), shifting every peak earlier. With a fixed solvent mix that is roughly 1–2% per °C; in a gradient like this one it is less, because the rising solvent does most of the work.',
       },
       {
         id: 'ph-drift',
@@ -169,7 +170,7 @@ const CARDS = [
   {
     id: 'pump-bubble',
     category: 'Pressure',
-    title: 'Rhythmic pressure ripples, in step with the pump',
+    title: 'The pressure trace ripples',
     prompt: 'Look closely at the pressure trace: it dips and recovers every several seconds, in a repeating sawtooth all through the run.',
     base: BASE_METHOD,
     makeFault: (base) => ({ ...base, flow: 0.96, fault: { pressureRipple: { amp: 34, period: 0.2 } } }),
@@ -399,7 +400,7 @@ const CARDS = [
         id: 'uv-cutoff',
         label: 'Solvent UV absorption near methanol’s cutoff wavelength',
         correct: true,
-        why: 'Methanol starts absorbing strongly below ~205 nm (acetonitrile stays clear down to ~190 nm). As the gradient increases % methanol in the flow cell, background absorbance rises right along with %B.',
+        why: 'At its 205 nm cutoff, 1 cm of methanol already blocks 90% of the light, and it still absorbs noticeably 25 nm above that (acetonitrile’s cutoff is ~190 nm). As the gradient increases % methanol in the flow cell, background absorbance rises right along with %B.',
       },
       {
         id: 'leak',
@@ -412,7 +413,7 @@ const CARDS = [
         why: 'Dissolved air causes sharp spikes and pressure ripples, not a smooth, reproducible baseline slope.',
       },
     ],
-    fix: 'Use acetonitrile instead of methanol when working below 210 nm, or raise the detection wavelength above methanol’s UV cutoff (~210+ nm).',
+    fix: 'Use acetonitrile instead of methanol when working below 210 nm, or move at least 25 nm above methanol’s 205 nm cutoff (about 230 nm or higher).',
   },
   {
     id: 'noisy-lamp',
@@ -450,7 +451,7 @@ const CARDS = [
     id: 'dead-volume',
     category: 'Peak shape',
     title: 'All peaks are about twice as wide and half as tall — pressure unchanged',
-    prompt: 'Someone replaced the thin tubing between the column and the detector with a leftover piece from the drawer. Pressure, retention times and peak areas are practically unchanged, yet every peak is wide and low.',
+    prompt: 'The system was serviced this morning. Pressure, retention times and peak areas are practically unchanged, yet every peak is wide and low.',
     base: BASE_METHOD,
     makeFault: (base) => ({ ...base, fault: { postColumnVol: 50 } }), // µL of spreading (σ), about what a wide-bore tube adds
     choices: [
@@ -481,22 +482,16 @@ const CARDS = [
 ];
 
 function loadProgress() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { answered: {} };
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed.answered === 'object' ? parsed : { answered: {} };
-  } catch {
-    return { answered: {} };
-  }
+  const { answered } = load(STORAGE_KEY);
+  return { answered: Object.fromEntries(Object.entries(answered || {}).filter(([, a]) => a && typeof a === 'object')) };
 }
+const saveProgress = (prog) => save(STORAGE_KEY, prog);
 
-function saveProgress(prog) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(prog));
-  } catch {
-    // Ignore storage errors (e.g. private browsing restrictions).
-  }
+// The right answer takes each position in turn, so a position never gives it away.
+function ordered(card) {
+  const rest = card.choices.filter((c) => !c.correct);
+  rest.splice([2, 0, 3, 1][CARDS.indexOf(card) % 4], 0, card.choices.find((c) => c.correct));
+  return rest;
 }
 
 export function cardScore() {
@@ -508,6 +503,7 @@ export function mount(el) {
   let progress = loadProgress();
   let filter = 'all'; // 'all' | 'unanswered' | 'missed'
   let currentId = CARDS[0].id;
+  let heldId = null; // a card just answered stays put until the learner moves on, whatever the filter
   let showRef = true;
 
   el.innerHTML = `
@@ -541,8 +537,8 @@ export function mount(el) {
   const filterSeg = el.querySelector('#filterSeg');
 
   function visibleCards() {
-    if (filter === 'unanswered') return CARDS.filter((c) => !progress.answered[c.id]);
-    if (filter === 'missed') return CARDS.filter((c) => progress.answered[c.id] && !progress.answered[c.id].correct);
+    if (filter === 'unanswered') return CARDS.filter((c) => c.id === heldId || !progress.answered[c.id]);
+    if (filter === 'missed') return CARDS.filter((c) => c.id === heldId || progress.answered[c.id] && !progress.answered[c.id].correct);
     return CARDS;
   }
 
@@ -726,7 +722,7 @@ export function mount(el) {
     const list = visibleCards();
     if (!list.length) {
       activeSims = null;
-      hostEl.innerHTML = `<div class="panel"><p>No cards match this filter. <button class="btn" id="showAll">Show all cards</button></p></div>`;
+      hostEl.innerHTML = `<div class="panel"><p>${filter === 'unanswered' ? 'You have answered every card.' : 'No missed cards.'} <button class="btn" id="showAll">Show all cards</button></p></div>`;
       hostEl.querySelector('#showAll').addEventListener('click', () => { filter = 'all'; syncFilterUI(); renderCard(); });
       return;
     }
@@ -757,8 +753,8 @@ export function mount(el) {
           </div>
           <h2 style="margin-top:8px">${card.title}</h2>
           <p class="hint" style="margin-top:0">${card.prompt}</p>
-          <canvas class="plot" id="chrom" style="height:260px"></canvas>
-          <canvas class="plot" id="press" style="height:110px;margin-top:4px"></canvas>
+          <canvas class="plot" id="chrom" role="img" aria-label="Chromatogram for this card, with the normal run dashed" style="height:260px"></canvas>
+          <canvas class="plot" id="press" role="img" aria-label="Pressure trace for this card" style="height:110px;margin-top:4px"></canvas>
           <div class="stats">
             <div class="stat ${pClass}"><div class="k">Peak pressure (${faultSim.fault?.pressureRipple ? 'rippling' : pLabel})</div><div class="v">${Math.round(faultSim.pressure)} bar</div></div>
             <div class="stat"><div class="k">Normal pressure</div><div class="v">${Math.round(refSim.pressure)} bar</div></div>
@@ -768,7 +764,7 @@ export function mount(el) {
         <div class="panel">
           <h3>What is the most likely cause?</h3>
           <div class="ts-choices" id="choices">
-            ${card.choices.map((ch, i) => {
+            ${ordered(card).map((ch, i) => {
               const letter = String.fromCharCode(65 + i);
               let cls = 'ts-choice';
               if (ans) {
@@ -782,7 +778,7 @@ export function mount(el) {
             }).join('')}
           </div>
           ${ans ? `
-            <div class="why">
+            <div class="why" id="verdict" tabindex="-1">
               <b>${ans.correct ? 'Correct.' : 'Not quite.'} Why (${correctChoice.label}):</b> ${correctChoice.why}
               <p style="margin:8px 0 0"><b>In the lab:</b> ${card.fix}</p>
             </div>
@@ -813,16 +809,21 @@ export function mount(el) {
       if (!btn || progress.answered[card.id]) return;
       const choiceId = btn.dataset.ch;
       const picked = card.choices.find((c) => c.id === choiceId);
+      progress = loadProgress(); // another tab may have answered something since
       progress.answered[card.id] = { choiceId, correct: Boolean(picked?.correct) };
       saveProgress(progress);
+      heldId = card.id;
       renderCard();
+      hostEl.querySelector('#verdict')?.focus({ preventScroll: true });
     });
 
     hostEl.querySelector('#prevCard').addEventListener('click', () => {
+      heldId = null;
       if (idxInList > 0) { currentId = list[idxInList - 1].id; renderCard(); }
     });
     hostEl.querySelector('#nextCard').addEventListener('click', () => {
       const nextIdx = idxInList < list.length - 1 ? idxInList + 1 : 0;
+      heldId = null;
       currentId = list[nextIdx].id;
       renderCard();
     });
@@ -835,6 +836,7 @@ export function mount(el) {
   filterSeg.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-f]');
     if (!b) return;
+    heldId = null;
     filter = b.dataset.f;
     syncFilterUI();
     renderCard();
@@ -843,6 +845,7 @@ export function mount(el) {
   pillsEl.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-id]');
     if (!b) return;
+    heldId = null;
     currentId = b.dataset.id;
     renderCard();
   });

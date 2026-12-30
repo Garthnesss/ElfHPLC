@@ -110,7 +110,7 @@ h3 { font-size: 15.5px; font-weight: 650; margin: 0 0 6px; }
 .lab { grid-template-columns: 330px 1fr; align-items: start; }
 .two { grid-template-columns: 1fr 1fr; }
 .lab.side { grid-template-columns: 1fr 370px; align-items: start; }
-.cards { grid-template-columns: repeat(auto-fill, minmax(275px, 1fr)); }
+.cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); }
 
 /* Home Hero */
 .hero {
@@ -604,7 +604,7 @@ details.words dd { display: inline; margin: 0; color: #334155; }
   /* .live pages: picture, then its controls, then everything else, in one column. */
   .lab.live { display: flex; flex-direction: column; align-items: stretch; }
   .lab.live > .live-main { display: contents; }
-  .lab.live .live-first { order: 1; }
+  .lab.live .live-first, .lab.live .name-key { order: 1; }
   .lab.live > .controls { order: 2; }
   .lab.live .live-rest { order: 3; }
 
@@ -652,6 +652,15 @@ details.words dd { display: inline; margin: 0; color: #334155; }
 }
 button.callout { pointer-events: auto; cursor: pointer; }
 button.callout:hover, .callout.on { background: #16252d; border-color: #16252d; color: #fff; }
+/* Phones: numbered pins on the model, names in a key under it */
+.callout.pin { width: 22px; height: 22px; padding: 0; border-radius: 50%; display: grid; place-items: center; font-size: 11.5px; background: #16252d; border: 1.5px solid #fff; color: #fff; }
+button.callout.pin::after { content: ''; position: absolute; inset: -7px; border-radius: 50%; }
+.name-key { list-style: none; counter-reset: n; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 14px; font-size: 13.5px; }
+.name-key li { counter-increment: n; display: flex; gap: 8px; align-items: baseline; }
+.name-key li::before { content: counter(n); flex: none; width: 20px; height: 20px; border-radius: 50%; background: #16252d; color: #fff; font-size: 11px; font-weight: 700; line-height: 20px; text-align: center; }
+.name-key button { font: inherit; color: var(--accent); background: none; border: 0; padding: 2px 0; text-align: left; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+/* The instrument's key already links to every part, so its buttons would say the same thing twice */
+.name-key:has(button):not([style*="none"]) + .part-pills { display: none; }
 .shape-key { display: inline-flex; gap: 6px; align-items: center; }
 @media (max-width: 900px) {
   .stage.studio { height: 400px; }
@@ -661,3 +670,12 @@ button.callout:hover, .callout.on { background: #16252d; border-color: #16252d; 
 .stage.studio.tall { height: 640px; }
 @media (max-width: 900px) { .stage.studio.tall { height: 480px; } }
 .stage.studio-dark .stage-btn.on { background: #0ea5e9; border-color: #0ea5e9; color: #06202c; }
+
+/* Keyboard focus on sliders */
+input[type=range]:focus-visible { outline: 3px solid #0ea5e9; outline-offset: 5px; }
+.why:focus { outline: none; }
+.why:focus-visible { outline: 2px solid #0ea5e9; outline-offset: 2px; }
+.stage .overlay { transition: opacity .4s; }
+.stage .overlay.gone { opacity: 0; }
+.controls .why { margin: 8px 0 14px; }
+@media (max-width: 600px) { .stage.studio.wide { height: 320px; } }

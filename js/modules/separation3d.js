@@ -43,8 +43,8 @@ export function mount(el) {
         <p class="hint" style="margin-top:10px">Drag to rotate · scroll or pinch to zoom.</p>
       </div>
       <div class="live-main">
-        <div class="stage live-first" id="stage">
-          <div class="overlay" id="ov">Solvent flows left to right</div>
+        <div class="stage live-first wide" id="stage">
+          <div class="overlay" id="ov">Solvent flows left to right · not to scale</div>
           <div class="stage-bar" id="camBar">
             <div class="btn-group"><button class="stage-btn" id="names">Names</button></div>
             <div class="btn-group">
@@ -171,7 +171,7 @@ export function mount(el) {
     return { c, mat, mesh, inCell, mols: [], hist: [], k: 1, stuckTime: 0, moveTime: 0, recentExit: 0 };
   });
 
-  let simTime = 0, paused = false, spotlightId = null;
+  let simTime = 0, paused = lab.still, spotlightId = null;
   const HIST_BIN = 0.5;
 
   function params() { return { ...DEFAULTS, mode: 'isocratic', pctB: Number(pctEl.value) }; }
@@ -377,12 +377,15 @@ export function mount(el) {
   const nearest = (x, y) => face3.reduce((p, q) => (Math.hypot(p[0] - x, p[1] - y) < Math.hypot(q[0] - x, q[1] - y) ? p : q));
   const near = nearest(-1.9, 0.5), near2 = nearest(1.9, 0.4);
 
+  // With the packing hidden, nothing should point at beads.
+  let cam = 'overview';
+  const setNames = () => lab.labels.set(NAMES[cam].filter((n) => beads.visible || !/bead|coat/i.test(n.text) || n.text.startsWith('Frit')));
   el.querySelector('#camBar').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.id === 'names') { lab.labels.show(!lab.labels.shown); b.classList.toggle('on', lab.labels.shown); return; }
     for (const x of el.querySelectorAll('#camBar [data-cam]')) x.classList.toggle('on', x === b);
     lab.setView(b.dataset.cam);
-    lab.labels.set(NAMES[b.dataset.cam]);
+    cam = b.dataset.cam; setNames();
   });
 
   el.querySelector('#readout').addEventListener('click', (e) => {
@@ -395,10 +398,11 @@ export function mount(el) {
   spdEl.addEventListener('input', updateReadout);
   el.querySelector('#inject').addEventListener('click', () => { inject(); drawDetector(); });
   el.querySelector('#pause').addEventListener('click', (e) => { paused = !paused; e.target.textContent = paused ? 'Play' : 'Pause'; });
-  el.querySelector('#pack').addEventListener('change', (e) => { beads.visible = e.target.checked; });
+  el.querySelector('#pack').addEventListener('change', (e) => { beads.visible = e.target.checked; setNames(); });
   window.addEventListener('resize', drawDetector);
 
-  inject(); syncMeshes(); lab.start(); lab.labels.set(NAMES.overview);
+  el.querySelector('#pause').textContent = paused ? 'Play' : 'Pause';
+  inject(); syncMeshes(); lab.start(); setNames();
   el.querySelector('#names').classList.toggle('on', lab.labels.shown);
   drawDetector();
   mountQuiz(el, 'separation');

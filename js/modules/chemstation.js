@@ -9,25 +9,25 @@ const SECTIONS = [
       {
         id: 'flow', name: 'Flow rate', simKey: 'flow',
         phys: 'Sets mobile phase velocity u through the column. Higher flow drops dead time t₀ and raises pressure linearly, while shifting you along the van Deemter curve. Peak areas shrink as flow rises, because each band spends less time in the detector.',
-        where: 'Pump panel → Flow (mL/min).',
+        where: 'Set up Pump → Flow (mL/min).',
         watch: 'Never jump straight to high flow on a cold column; ramp flow gradually so pressure stays below the column’s limit.',
       },
       {
         id: 'comp', name: 'Solvent %B & channel', simKey: 'pctB',
         phys: 'Sets the organic fraction φ. Stronger organic (higher %B, or ACN vs MeOH) weakens hydrophobic binding to C18 so every compound elutes sooner.',
-        where: 'Pump panel → Solvents A/B & %B.',
+        where: 'Set up Pump → Solvents (A, B and %B).',
         watch: 'Check bottle labels! Swapping MeOH into an ACN method shifts retention later and raises pressure.',
       },
       {
         id: 'grad', name: 'Gradient timetable', simKey: 'gradTime',
         phys: 'Ramps %B from start to end over time. Shallow gradients spread peaks apart for higher resolution; steep gradients compress runs.',
-        where: 'Pump panel → Timetable (Time, %B).',
+        where: 'Set up Pump → Timetable (Time, %B, Flow).',
         watch: 'Always include a high-%B wash and a 5–10 column-volume re-equilibration step at starting %B.',
       },
       {
-        id: 'plim', name: 'Pressure limits (Min / Max)', simKey: 'flow',
+        id: 'plim', name: 'Pressure limits (Min / Max)', simKey: null,
         phys: 'Hardware safety shutoff. Max pressure protects column frits and seals from blockages; min pressure stops the pump if a bottle runs dry or a fitting leaks.',
-        where: 'Pump panel → Pressure Limits (bar).',
+        where: 'Set up Pump → Pressure Limits, Max and Min (bar).',
         watch: 'Set Max ~50–100 bar above normal operating pressure, and Min around 10–20 bar.',
       },
     ],
@@ -38,14 +38,14 @@ const SECTIONS = [
       {
         id: 'injVol', name: 'Injection volume', simKey: 'injVol',
         phys: 'Sets how many µL of sample enter the loop. Peak area scales linearly with volume, but oversized plugs broaden early peaks before separation begins.',
-        where: 'Sampler panel → Injection Volume (µL).',
+        where: 'Set up Injector → Injection Volume (µL).',
         watch: 'Keep injection volume ≤ 1–2% of column void volume (around 5–20 µL for 150×4.6 mm, 1–5 µL for 2.1 mm UHPLC).',
       },
       {
         id: 'wash', name: 'Needle wash', simKey: null,
-        phys: 'Rinses the outside of the needle and valve seat with strong organic solvent between vials so sticky hydrophobic analytes do not carry over into blanks.',
-        where: 'Sampler panel → Wash Vial / Flush Port.',
-        watch: 'If a blank after a high standard shows a small peak at the analyte’s exact tR, strengthen or lengthen the needle wash.',
+        phys: 'Dips the needle in a vial of strong solvent before it injects, so sample clinging to the outside does not reach the next run. It does not clean the inside of the needle, the seat or the valve: the mobile phase flushes those during the run.',
+        where: 'Set up Injector → Injection with Needle Wash, and the wash vial’s position.',
+        watch: 'If a blank after a high standard shows a small peak at the analyte’s exact tR, use a stronger wash solvent. If it stays, suspect the needle seat or the valve’s rotor seal.',
       },
     ],
   },
@@ -55,7 +55,7 @@ const SECTIONS = [
       {
         id: 'temp', name: 'Temperature (°C)', simKey: 'temp',
         phys: 'Controls mobile-phase viscosity (lowering pressure when warm) and shifts the balance toward the liquid: sticking to C18 releases heat, so warmth works against it. Retention drops ~1–2% per °C.',
-        where: 'Column Comp. → Left / Right Temperature.',
+        where: 'Set up Column Thermostat → Temperature, left and right.',
         watch: 'Keep both sides matched and wait for the ready tolerance before starting a sequence.',
       },
     ],
@@ -66,13 +66,13 @@ const SECTIONS = [
       {
         id: 'lambda', name: 'Signal wavelength (nm)', simKey: 'lambda',
         phys: 'Selects which UV wavelength the photodiode measures. Each compound has its own molar absorptivity ε(λ) (Beer–Lambert law).',
-        where: 'DAD / VWD panel → Signal A Wavelength (nm).',
-        watch: 'Stay above the mobile phase UV cutoff (ACN ~190 nm, MeOH ~205 nm) to avoid a climbing gradient baseline.',
+        where: 'Set up DAD Signals → Signal A, Sample wavelength (nm). A VWD has just one wavelength.',
+        watch: 'The UV cutoff (ACN ~190 nm, MeOH ~205 nm) is where 1 cm of solvent already blocks 90% of the light, so it is not a safe limit. For a flat gradient baseline stay about 25 nm above it: 230 nm or higher with methanol.',
       },
       {
-        id: 'bw', name: 'Bandwidth & Reference', simKey: 'lambda',
+        id: 'bw', name: 'Bandwidth & Reference', simKey: null,
         phys: 'Bandwidth averages a small nm window to reduce noise; Reference subtracts a non-absorbing wavelength (e.g., 360 nm) to cancel refractive-index baseline drift.',
-        where: 'DAD panel → Bandwidth (nm) & Reference (nm).',
+        where: 'Set up DAD Signals → the Bw and Reference columns beside each signal.',
         watch: 'Make sure your analyte does not absorb at the reference wavelength, or it will subtract your real peak!',
       },
     ],
@@ -83,19 +83,19 @@ const SECTIONS = [
       {
         id: 'slope', name: 'Slope sensitivity', simKey: null,
         phys: 'Sets how steep the signal rise must be before the integrator marks peak start and peak end. Too low integrates baseline noise; too high clips wide peaks early.',
-        where: 'Integration → Slope Sensitivity.',
+        where: 'Integration Events → Initial Events → Slope Sensitivity.',
         watch: 'Test it on the chromatogram below: lower it until noise gets picked up, then raise it until a small peak disappears.',
       },
       {
         id: 'pwidth', name: 'Peak width', simKey: null,
         phys: 'Tells the integrator how wide a real peak is, so it averages over about that time and ignores faster wiggles. Too narrow follows noise; too wide smears neighboring peaks into one.',
-        where: 'Integration → Peak Width.',
+        where: 'Integration Events → Initial Events → Peak Width (min). The detector has its own Peakwidth setting, which sets how often it takes a reading.',
         watch: 'Set it close to the width at half height of your narrowest real peak.',
       },
       {
         id: 'reject', name: 'Area & Height reject', simKey: null,
         phys: 'Discards tiny integrated blips below a minimum area or peak height so baseline ripples do not clutter your report table.',
-        where: 'Integration → Area Reject / Height Reject.',
+        where: 'Integration Events → Initial Events → Area Reject and Height Reject.',
         watch: 'Never set area reject higher than your lowest calibration standard or LOQ peak.',
       },
     ],
@@ -123,11 +123,12 @@ export function mount(el) {
   el.innerHTML = `
     <h1>Connecting it to ChemStation</h1>
     <p class="question">What does each method and integration setting change physically?</p>
-    <p class="lead">Click any section of a generic HPLC method below to see what it changes inside the column or detector, jump straight to that knob in the Chromatogram Lab, and test how integration events decide which peaks make it into your report.</p>
+    <p class="lead">Click any section of a generic HPLC method below to see what it changes inside the column or detector, try the ones the Chromatogram Lab has, and test how integration events decide which peaks make it into your report.</p>
 
     <div class="grid lab side">
       <div class="panel">
         <h2>Method Sections Map</h2>
+        <p class="hint">In classic ChemStation the pump, injector, oven and detector settings are in the <b>Method and Run Control</b> view, under <b>Instrument</b>. Integration events are in the <b>Data Analysis</b> view, under <b>Integration</b>. Names differ a little between versions.</p>
         <div class="cs-grid" id="csMap">
           ${SECTIONS.map((sec) => `
             <div class="cs-block">
@@ -144,7 +145,7 @@ export function mount(el) {
 
     <div class="panel" style="margin-top:16px">
       <h2>Live Integration Events Playground</h2>
-      <p class="hint">This chromatogram has 5 real peaks plus baseline noise and 2 small, wide impurity peaks (near 6.7 and 11.3 min). Teal peaks go into the report; grey marks were found but rejected.</p>
+      <p class="hint">This chromatogram has 5 real peaks plus baseline noise and 2 small, wide impurity peaks (near 6.7 and 11.3 min). Teal peaks go into the report; grey marks were found but rejected. The noise is drawn far stronger than a healthy detector’s so you can see what it does, and peak width is fixed at 0.05 min, so do not copy these slider values into a real method.</p>
       <div class="why" id="integWhy" aria-live="polite"></div>
       <div class="grid lab" style="margin-top:12px">
         <div class="controls">
@@ -157,7 +158,7 @@ export function mount(el) {
           <div class="stats" id="integStats"></div>
         </div>
         <div>
-          <canvas class="plot" id="integPlot" style="height:280px"></canvas>
+          <canvas class="plot" id="integPlot" role="img" aria-label="Chromatogram with the integrated peaks shaded" style="height:280px"></canvas>
         </div>
       </div>
     </div>`;
