@@ -191,7 +191,9 @@ export function createStage(host, { views, view, back = 'lab', fov = 28, reach =
   };
 }
 
-// Names in two columns with a line to each part.
+// Names in two columns with a line to each part. On a phone there is no room beside the model,
+// so each part gets a numbered pin instead and the names go in a key under the picture.
+const PHONE = 600, PIN = 25;
 function makeLabels(host, camera) {
   const NS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(NS, 'svg');
@@ -200,14 +202,19 @@ function makeLabels(host, camera) {
   const layer = document.createElement('div');
   layer.className = 'callouts';
   host.append(svg, layer);
-  let items = [], shown = host.clientWidth >= 600; // no room beside the model on a phone, so start hidden there
+  const key = document.createElement('ol');
+  key.className = 'name-key';
+  host.after(key);
+  let items = [], shown = true, pins = host.clientWidth < PHONE;
   const v = new THREE.Vector3();
 
   function layout() {
+    const W = host.clientWidth, H = host.clientHeight;
+    if (W && pins !== W < PHONE) { pins = W < PHONE; build(); }
     const on = shown && items.length > 0;
     svg.style.display = layer.style.display = on ? '' : 'none';
+    key.style.display = on && pins ? '' : 'none';
     if (!on) return;
-    const W = host.clientWidth, H = host.clientHeight;
     const top = 54, bottom = H - (host.querySelector('.stage-bar')?.offsetHeight || 0) - 22;
     for (const it of items) {
       const p = typeof it.at === 'function' ? it.at() : it.at;
@@ -216,6 +223,7 @@ function makeLabels(host, camera) {
       it.x = (v.x + 1) / 2 * W; it.y = (1 - v.y) / 2 * H;
       it.hidden = v.z > 1 || it.x < 4 || it.x > W - 4 || it.y < 4 || it.y > H - 4;
     }
+    if (pins) { placePins(W, bottom); return; }
     for (const side of ['left', 'right']) {
       const col = items.filter((i) => i.side === side && !i.hidden).sort((a, b) => a.y - b.y);
       let y = top;
@@ -243,26 +251,62 @@ function makeLabels(host, camera) {
     }
   }
 
+  // Pins sit on their parts. Where two would touch, they move apart and a line points back.
+  function placePins(W, bottom) {
+    const on = items.filter((i) => !i.hidden);
+    for (const it of on) { it.lx = it.x; it.ly = it.y; }
+    for (let pass = 0; pass < 12; pass++) {
+      for (let a = 0; a < on.length; a++) for (let b = a + 1; b < on.length; b++) {
+        let dx = on[b].lx - on[a].lx, dy = on[b].ly - on[a].ly;
+        const d = Math.hypot(dx, dy);
+        if (d >= PIN) continue;
+        if (d < 0.01) { dx = 0; dy = 1; } else { dx /= d; dy /= d; }
+        const push = (PIN - d) / 2;
+        on[a].lx -= dx * push; on[a].ly -= dy * push; on[b].lx += dx * push; on[b].ly += dy * push;
+      }
+      for (const it of on) { it.lx = Math.min(W - 14, Math.max(14, it.lx)); it.ly = Math.min(bottom, Math.max(14, it.ly)); }
+    }
+    for (const it of items) {
+      it.el.style.visibility = it.hidden ? 'hidden' : 'visible';
+      const moved = !it.hidden && Math.hypot(it.lx - it.x, it.ly - it.y) > 6;
+      it.line.style.visibility = it.dot.style.visibility = moved ? 'visible' : 'hidden';
+      if (it.hidden) continue;
+      it.el.style.transform = `translate(${it.lx - it.w / 2}px, ${it.ly - it.h / 2}px)`;
+      for (const [k, q] of [['x1', it.lx], ['y1', it.ly], ['x2', it.x], ['y2', it.y]]) it.line.setAttribute(k, q);
+      it.dot.setAttribute('cx', it.x); it.dot.setAttribute('cy', it.y);
+    }
+  }
+
+  function build() {
+    svg.replaceChildren(); layer.replaceChildren(); key.replaceChildren();
+    layer.style.display = ''; // sizes read as zero while hidden
+    items = items.map((l, i) => {
+      const el = document.createElement(l.onClick ? 'button' : 'span');
+      el.className = pins ? 'callout pin' : 'callout'; el.textContent = pins ? i + 1 : l.text;
+      if (l.onClick) el.addEventListener('click', l.onClick);
+      layer.append(el);
+      if (pins) {
+        if (l.onClick) el.setAttribute('aria-label', l.text); else el.setAttribute('aria-hidden', 'true');
+        const row = document.createElement('li'), name = document.createElement(l.onClick ? 'button' : 'span');
+        name.textContent = l.text;
+        if (l.onClick) name.addEventListener('click', l.onClick);
+        row.append(name); key.append(row);
+      }
+      const line = document.createElementNS(NS, 'line'), dot = document.createElementNS(NS, 'circle');
+      dot.setAttribute('r', 3.2); svg.append(line, dot);
+      return { ...l, el, line, dot, w: el.offsetWidth, h: el.offsetHeight };
+    });
+  }
+
   return {
     layout,
     // list: [{ text, at: Vector3 | Object3D | () => Vector3, side: 'left' | 'right' | 'top' | 'bottom', onClick? }]
     set(list) {
-      svg.replaceChildren(); layer.replaceChildren();
-      layer.style.display = ''; // sizes read as zero while hidden
-      items = list.map((l) => {
-        const el = document.createElement(l.onClick ? 'button' : 'span');
-        el.className = 'callout'; el.textContent = l.text;
-        if (l.onClick) el.addEventListener('click', l.onClick);
-        layer.append(el);
-        const line = document.createElementNS(NS, 'line'), dot = document.createElementNS(NS, 'circle');
-        dot.setAttribute('r', 3.2); svg.append(line, dot);
-        return { ...l, el, line, dot, w: el.offsetWidth, h: el.offsetHeight };
-      });
-      layout();
+      items = list; build(); layout();
     },
     show(on) { shown = on; layout(); },
     get shown() { return shown; },
-    dispose() { svg.remove(); layer.remove(); },
+    dispose() { svg.remove(); layer.remove(); key.remove(); },
   };
 }
 

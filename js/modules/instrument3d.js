@@ -5,7 +5,7 @@ import {
 } from '../lab3d.js';
 import { mountQuiz } from '../quiz-ui.js';
 
-// Original generic modular HPLC stack, top to bottom. No vendor trade dress.
+// Original generic modular HPLC stack, in the order the solvent flows. No vendor trade dress.
 const PARTS = [
   {
     id: 'solvents', name: 'Solvent bottles',
@@ -15,18 +15,11 @@ const PARTS = [
     wrong: 'An empty or loose bottle lets the pump pull air: pressure ripples and retention times jump. Old aqueous buffer grows microbes that clog inlet frits.',
   },
   {
-    id: 'detector', name: 'UV detector',
-    what: 'Shines UV light through a tiny flow cell (~10 µL) and measures how much light the eluting band absorbs. A diode-array detector (DAD) captures every wavelength at once.',
-    why: 'Absorbance follows Beer–Lambert (A = ε · path · concentration), so peak area tracks concentration. Each compound has its own absorption bands, so the wavelength decides which ones you see well.',
-    chem: 'Signal wavelength, bandwidth, reference wavelength, and peak width / data rate.',
-    wrong: 'Air bubbles in the flow cell cause razor-thin spikes. An aging lamp creates fuzzy baseline noise. Working near a solvent’s UV cutoff makes the baseline climb during gradients.',
-  },
-  {
-    id: 'oven', name: 'Column oven',
-    what: 'Holds the column at a steady temperature (often 30–40 °C) and pre-heats incoming solvent.',
-    why: 'Retention shifts roughly 1–2% per °C. Without an oven, peaks drift as the room warms. Higher temperatures also thin the mobile phase and lower backpressure.',
-    chem: 'Left/right temperature setpoints and ready/not-ready temperature tolerance.',
-    wrong: 'Starting a sequence before the oven equilibrates causes retention drift on the first few injections.',
+    id: 'pump', name: 'Pump & degasser',
+    what: 'Dual reciprocating pistons deliver steady flow against hundreds of bar while a proportioning valve blends A and B. The inline vacuum degasser strips dissolved air first.',
+    why: 'Retention time depends directly on flow and %B precision. Removing dissolved air prevents bubbles from forming when pressure drops in the detector.',
+    chem: 'Flow rate, %B or gradient timetable, and min/max pressure limits.',
+    wrong: 'Rhythmic pressure ripples mean a bubble or sticky check valve. Steady high pressure means a blockage; low pressure means a leak or empty bottle.',
   },
   {
     id: 'sampler', name: 'Autosampler',
@@ -36,11 +29,11 @@ const PARTS = [
     wrong: 'Poor needle washing causes carryover peaks in blanks. Sample dissolved in 100% organic splits or fronts early peaks.',
   },
   {
-    id: 'pump', name: 'Pump & degasser',
-    what: 'Dual reciprocating pistons deliver steady flow against hundreds of bar while a proportioning valve blends A and B. The inline vacuum degasser strips dissolved air first.',
-    why: 'Retention time depends directly on flow and %B precision. Removing dissolved air prevents bubbles from forming when pressure drops in the detector.',
-    chem: 'Flow rate, %B or gradient timetable, and min/max pressure limits.',
-    wrong: 'Rhythmic pressure ripples mean a bubble or sticky check valve. Steady high pressure means a blockage; low pressure means a leak or empty bottle.',
+    id: 'oven', name: 'Column oven',
+    what: 'Holds the column at a steady temperature (often 30–40 °C) and pre-heats incoming solvent.',
+    why: 'Retention shifts roughly 1–2% per °C. Without an oven, peaks drift as the room warms. Higher temperatures also thin the mobile phase and lower backpressure.',
+    chem: 'Left/right temperature setpoints and ready/not-ready temperature tolerance.',
+    wrong: 'Starting a sequence before the oven equilibrates causes retention drift on the first few injections.',
   },
   {
     id: 'column', name: 'C18 Column',
@@ -48,6 +41,13 @@ const PARTS = [
     why: 'Each compound spends a different fraction of time stuck to the C18 chains (retention factor k), so they travel at different average speeds.',
     chem: 'Column description and serial tracking; flow, gradient and temperature are set in the method.',
     wrong: 'An inlet void splits every peak; a plugged frit raises pressure; worn C18 exposes silanols, which make basic compounds tail.',
+  },
+  {
+    id: 'detector', name: 'UV detector',
+    what: 'Shines UV light through a tiny flow cell (~10 µL) and measures how much light the eluting band absorbs. A diode-array detector (DAD) captures every wavelength at once.',
+    why: 'Absorbance follows Beer–Lambert (A = ε · path · concentration), so peak area tracks concentration. Each compound has its own absorption bands, so the wavelength decides which ones you see well.',
+    chem: 'Signal wavelength, bandwidth, reference wavelength, and peak width / data rate.',
+    wrong: 'Air bubbles in the flow cell cause razor-thin spikes. An aging lamp creates fuzzy baseline noise. Working near a solvent’s UV cutoff makes the baseline climb during gradients.',
   },
 ];
 
@@ -368,7 +368,7 @@ export function mount(el) {
     solvents: [['Bottle A: water + buffer', -1.3, 1, 1.2, 'left'], ['Sinker filter', -1.3, 0.25, 0.5, 'left'], ['Bottle B: organic', 1.3, 0.9, 1.2, 'right'], ['Line to the degasser', -2.35, 1.5, 2.1, 'left']],
     pump: [['Degasser', -1.9, 0.3, Zf + 0.2, 'left'], ['Blending valve', -0.78, 0.02, Zf + 0.1, 'left'], ['Piston', 0.4, 0, Zf, 'right'], ['Check valve ball', 1.16, -0.29, Zf + 0.2, 'right'], ['Purge valve', 1.9, 0.42, Zf + 0.2, 'right']],
     sampler: [['Sample vials', -1.6, -0.2, Zf + 0.2, 'left'], ['Needle', 0, 0, 0, 'left', () => needle.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.45, Zf + 0.15))], ['Needle seat', 0.72, -0.3, Zf + 0.2, 'left'], ['Sample loop', 1.75, 0.5, Zf + 0.3, 'right'], ['Injection valve', 1.6, -0.28, Zf + 0.1, 'right']],
-    oven: [['Heated block', -1.6, 0.55, 1, 'left'], ['Column', -0.8, 0.05, Zf + 0.17, 'left'], ['Temperature', -1.4, -0.66, Zf + 0.12, 'left']],
+    oven: [['Heated block', -1.6, 0.55, 1, 'left'], ['Column', -0.8, 0.05, Zf + 0.17, 'left'], ['Temperature', -1.2, -0.66, Zf + 0.12, 'left']],
     column: [['Inlet end', -1.65, 0.05, Zf + 0.2, 'left'], ['Steel tube, packed inside', 0.6, 0.15, Zf + 0.1, 'right'], ['Outlet, to the detector', 1.4, 0.05, Zf + 0.1, 'right']],
     detector: [['UV lamp', -1.88, 0, Zf + 0.1, 'left'], ['Lens', -1.02, 0.15, Zf, 'left'], ['Flow cell, cut open', 0.1, 0, Zf, 'right'], ['Light sensor', 1.45, 0.1, Zf + 0.25, 'right']],
   };

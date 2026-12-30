@@ -29,7 +29,7 @@ procedure and has run samples on Agilent ChemStation. The goal is the reasons be
 | `js/main.js` | Hash router. Add a route here for a new module |
 | `js/chem.js` | The shared HPLC model (compounds, retention, van Deemter, pressure, detector) |
 | `js/plot.js` | `setupCanvas()` for crisp 2D canvas plots, `drawPeakLabels()` and `haloText()` for readable labels |
-| `js/lab3d.js` | The shared 3D studio: `createStage()` (light, camera views, name tags, cleanup), materials, and builders for machined parts, glass, tubing, packed beads and porous silica. Use it for every 3D page |
+| `js/lab3d.js` | The shared 3D studio: `createStage()` (light, camera views, name tags that become numbered pins on phones, cleanup), materials, and builders for machined parts, glass, tubing, packed beads and porous silica. Use it for every 3D page |
 | `images/` | Pictures of the 3D models for the home cards. Retake them if a model changes |
 | `js/glossary.js` | Plain-language definitions, shown under each module's intro. Add new terms here |
 | `docs/reviews/` | Reports from blind reviews |
