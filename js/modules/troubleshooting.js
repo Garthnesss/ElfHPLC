@@ -4,8 +4,9 @@ import { load, save } from '../store.js';
 
 const STORAGE_KEY = 'elfhplc_troubleshooting_v1';
 const BASE_METHOD = { ...DEFAULTS, runTime: 16 };
+const CATEGORIES = ['All', 'Pressure', 'Peak shape', 'Retention', 'Baseline', 'Ghost peaks', 'Injector'];
 
-// 14 diagnostic scenarios generated live from js/chem.js.
+// 22 diagnostic scenarios generated live from js/chem.js.
 const CARDS = [
   {
     id: 'temp-high',
@@ -37,7 +38,8 @@ const CARDS = [
         why: 'A clogged frit raises backpressure without speeding up retention.',
       },
     ],
-    fix: 'Check the column oven setpoint and actual temperature readback in ChemStation, and make sure the oven door is closed.',
+    confirm: 'Compare the oven’s actual temperature readback against the method setpoint, and check whether the column feels noticeably warmer than usual.',
+    fix: 'Restore the column oven setpoint in ChemStation, wait for the temperature to stabilize, and make sure the oven door is closed.',
   },
   {
     id: 'ph-drift',
@@ -69,7 +71,8 @@ const CARDS = [
         why: 'A leak lowers flow through the column, shifting all peaks later and dropping pressure.',
       },
     ],
-    fix: 'Measure the pH of bottle A and prepare fresh buffer. Small pH errors matter most near a compound’s pKa. This method’s pH 2.5 is only 1 unit from aspirin’s 3.5, so it needs a careful buffer; 1.5–2 units away is safer.',
+    confirm: 'Measure the pH of bottle A with a calibrated pH meter before making any other changes.',
+    fix: 'Prepare fresh buffer at the exact target pH. Small pH errors matter most near a compound’s pKa. This method’s pH 2.5 is only 1 unit from aspirin’s 3.5, so it needs a careful buffer; 1.5–2 units away is safer.',
   },
   {
     id: 'inlet-void',
@@ -101,7 +104,8 @@ const CARDS = [
         why: 'Flow-cell bubbles produce razor-thin random spikes, not smooth, uniform shoulders on every analyte peak.',
       },
     ],
-    fix: 'Try a gentle reverse flush only if the column manual allows it; otherwise replace the guard column or install a new analytical column.',
+    confirm: 'Swap in a known-good test column (or remove a suspect guard cartridge) and re-inject: if the doublets vanish, the fault is definitely inside that column or guard.',
+    fix: 'Replace the guard cartridge first. If a plugged inlet frit is suspected and the column manual permits reverse flushing, disconnect the column from the detector and flush to waste at half normal flow with buffer-free solvent. If the packed bed itself has settled into a void, reverse flushing cannot rebuild it — replace the analytical column.',
   },
   {
     id: 'strong-solvent',
@@ -133,6 +137,7 @@ const CARDS = [
         why: 'A blocked frit raises system pressure; it does not selectively front only the earliest peak.',
       },
     ],
+    confirm: 'Cut the injection volume from 50 µL down to 5 µL (or dilute an aliquot 1:1 with water): if acetaminophen snaps back to a sharp, symmetric peak, the diluent was too strong.',
     fix: 'Dilute the sample in starting mobile phase (or a weaker water-rich mix), or reduce the injection volume.',
   },
   {
@@ -147,7 +152,7 @@ const CARDS = [
         id: 'clogged-frit',
         label: 'Blocked column inlet frit or inline filter',
         correct: true,
-        why: 'Particles from unfiltered samples or microbial growth in aqueous buffer plug the tiny pores of the inlet frit. The pump works harder to push the same 1.0 mL/min through the restriction, so pressure climbs steadily while flow rate (and retention) stays normal.',
+        why: 'Particles from unfiltered samples, precipitated buffer salts, or microbial growth in aqueous buffer plug the tiny pores of the inlet frit. The pump works harder to push the same 1.0 mL/min through the restriction, so pressure climbs steadily while flow rate (and retention) stays normal.',
       },
       {
         id: 'pump-bubble',
@@ -165,7 +170,8 @@ const CARDS = [
         why: 'A leak releases pressure and drops it below normal.',
       },
     ],
-    fix: 'Find the blockage by opening one connection at a time, from the detector back toward the pump. Each time, stop the pump and wait for the pressure to reach zero before loosening the fitting, then restart at low flow and see whether the pressure is still high. Wear eye protection. Replace the guard cartridge or inline filter, and filter samples through 0.22–0.45 µm syringe filters.',
+    confirm: 'Isolate the blockage step by step from the detector back toward the pump: stop the pump, wait for pressure to hit zero, disconnect one fitting, and restart at low flow (wearing eye protection) to see where pressure drops back to normal.',
+    fix: 'Replace the guard cartridge or inline filter, and filter samples through 0.22–0.45 µm syringe filters. If buffer salt precipitation is suspected, flush with warm salt-free water before running high organic.',
   },
   {
     id: 'pump-bubble',
@@ -197,7 +203,8 @@ const CARDS = [
         why: 'A cooler column raises pressure smoothly and steadily; it does not cause rapid sawtooth ripples.',
       },
     ],
-    fix: 'Open the purge valve and prime the pump at high flow (3–5 mL/min) with degassed solvent. Check that the vacuum degasser is on and bottle inlet filters are submerged.',
+    confirm: 'Open the purge valve and watch the waste line for air slugs, then close it and check the pressure ripple readout (healthy pumps vary by < 1–2% of operating pressure).',
+    fix: 'Open the purge valve and prime the pump at high flow (3–5 mL/min) with degassed organic-rich solvent. Verify the vacuum degasser is on and bottle sinker filters are submerged; if ripples persist, sonicate or replace the check valves.',
   },
   {
     id: 'pre-column-leak',
@@ -229,7 +236,8 @@ const CARDS = [
         why: 'Lost C18 phase reduces retention (peaks come out earlier) and does not cut pressure in half.',
       },
     ],
-    fix: 'Inspect every fitting from the pump outlet through the autosampler to the column inlet for dampness or salt crust, and snug or replace the ferrule.',
+    confirm: 'Collect detector waste in a graduated cylinder for 1.00 minute (stopwatch test): less than 1.0 mL collected proves flow is escaping upstream. Touch dry tissue to each fitting and check for dampness or white salt crust.',
+    fix: 'Inspect every fitting from the pump heads through the autosampler to the column inlet (including worn pump seals), and snug or replace the leaking ferrule without overtightening.',
   },
   {
     id: 'tailing-silanols',
@@ -241,9 +249,9 @@ const CARDS = [
     choices: [
       {
         id: 'tailing',
-        label: 'Secondary silanol interactions on an aging column',
+        label: 'Secondary silanol interactions (or too-low buffer strength) on an aging column',
         correct: true,
-        why: 'As a C18 column ages (especially at high pH or high temperature), C18 chains hydrolyze and expose silanols (Si–OH) on the silica. Many of these carry a negative charge at this pH. Amitriptyline carries a positive charge, so some of its molecules cling to them and let go slowly, which drags out the back of the peak. Neutral and acidic compounds are not attracted, so they stay sharp.',
+        why: 'As a C18 column ages (especially at high pH or high temperature), C18 chains hydrolyze and expose silanols (Si–OH) on the silica. Many of these carry a negative charge at pH 4.5. Amitriptyline carries a positive charge, so some of its molecules cling to silanols and release slowly, dragging out the back of the peak — especially if buffer ionic strength is too weak to shield them. Neutral and acidic compounds are not attracted, so they stay sharp.',
       },
       {
         id: 'bubble-det',
@@ -261,7 +269,8 @@ const CARDS = [
         why: 'Lower flow shifts all peaks later and halves pressure; it does not make one peak tail at its normal retention time.',
       },
     ],
-    fix: 'Try a fresh column, or a well-endcapped C18 made for basic compounds. Lowering the pH to about 2.5–3 also helps, because most silanols lose their charge there. Keep mobile phase pH within the column’s rated range (typically pH 2–8 for standard silica).',
+    confirm: 'Lower mobile-phase pH to ~2.5–3.0 or increase buffer concentration (e.g., to 20–50 mM): if amitriptyline’s tailing factor Tf drops back toward 1.0–1.3, secondary silanol interactions were the culprit.',
+    fix: 'Increase buffer concentration to improve shielding, lower pH to ~2.5–3 so silanols lose their negative charge, or switch to a fresh, well-endcapped/base-deactivated C18 column. Stay within the column’s rated pH range (typically 2–8 for standard silica).',
   },
   {
     id: 'flow-cell-spikes',
@@ -302,7 +311,8 @@ const CARDS = [
         why: 'An inlet void splits actual analyte peaks into doublets; it does not create spikes on flat baseline.',
       },
     ],
-    fix: 'Check that the degasser is working, degas fresh mobile phases, and ensure a small backpressure restrictor is on the detector outlet line to keep gas dissolved in the cell.',
+    confirm: 'Temporarily stop the pump (zero flow): if the spikes stop immediately, they are bubbles moving through the cell rather than electrical noise.',
+    fix: 'Verify the inline vacuum degasser is healthy, degas fresh mobile phases, flush the flow cell with isopropanol/water, and ensure a small backpressure restrictor (within the cell’s pressure limit) sits on the detector outlet line.',
   },
   {
     id: 'needle-carryover',
@@ -326,7 +336,7 @@ const CARDS = [
         id: 'carryover',
         label: 'Autosampler needle or valve carryover',
         correct: true,
-        why: 'Sticky, hydrophobic compounds like ibuprofen cling to the outside of the injection needle or inside the rotor seal. If the needle wash is skipped or uses too weak a solvent, a trace rides into the next blank injection and elutes at ibuprofen’s exact retention time and width.',
+        why: 'Sticky, hydrophobic compounds like ibuprofen cling to the outside of the injection needle — or, deeper inside, to the needle seat or scratched valve rotor seal. A trace rides into the next blank injection and elutes at ibuprofen’s exact retention time and peak width.',
       },
       {
         id: 'flow-cell-bubble',
@@ -344,7 +354,8 @@ const CARDS = [
         why: 'A plugged frit raises pressure; it does not inject ibuprofen into a blank.',
       },
     ],
-    fix: 'Enable or lengthen the needle wash in ChemStation using a strong organic wash solvent (e.g., 80–100% ACN or IPA/water), and inspect the injection valve rotor seal if carryover persists.',
+    confirm: 'Run a gradient with no injection at all (bypassing the autosampler): if the peak vanishes, it came from the injector/vial; if a strong exterior needle wash still leaves it behind, the carryover is inside the needle seat or rotor seal.',
+    fix: 'Enable or lengthen the needle wash using a strong organic wash solvent (e.g., 80–100% ACN or IPA/water) to clean the needle exterior. If carryover persists, flush the injection loop and inspect or replace the needle seat and rotor seal.',
   },
   {
     id: 'late-eluter-ghost',
@@ -381,7 +392,8 @@ const CARDS = [
         why: 'A pH drift moves existing acidic peaks; it cannot create a sixth, extra-wide peak.',
       },
     ],
-    fix: 'Add a high-%B wash step (e.g., 95% ACN for 3–5 min) at the end of your gradient before re-equilibrating, so strongly retained junk leaves before the next sample starts.',
+    confirm: 'Run a blank gradient with no sample injection right after a real sample: the wide mystery peak still appears because it was already sitting on the column.',
+    fix: 'Add a high-%B wash step (e.g., 95% ACN for 3–5 min) at the end of your gradient before re-equilibrating, or extend an isocratic run time so strongly retained matrix leaves before the next sample starts.',
   },
   {
     id: 'baseline-drift-uv',
@@ -413,6 +425,7 @@ const CARDS = [
         why: 'Dissolved air causes sharp spikes and pressure ripples, not a smooth, reproducible baseline slope.',
       },
     ],
+    confirm: 'Run a no-injection blank gradient at 254 nm vs. 202 nm: the ramp flattens out dramatically at 254 nm, proving it is solvent absorbance rather than a dirty column.',
     fix: 'Use acetonitrile instead of methanol when working below 210 nm, or move at least 25 nm above methanol’s 205 nm cutoff (about 230 nm or higher).',
   },
   {
@@ -445,6 +458,7 @@ const CARDS = [
         why: 'Sample solvent mismatch distorts early peak shapes, not the empty baseline.',
       },
     ],
+    confirm: 'Stop the pump and check the detector’s raw lamp energy (intensity test) in diagnostics: if noise persists with zero flow and energy is low, the detector lamp or fouled flow cell is the cause.',
     fix: 'Check lamp hours and run the lamp intensity test in ChemStation diagnostics. (The holmium oxide test is for wavelength accuracy, not noise.) Flush the flow cell or replace the deuterium lamp.',
   },
   {
@@ -477,7 +491,293 @@ const CARDS = [
         why: 'Higher % organic shifts all peaks earlier instead of keeping retention times identical.',
       },
     ],
+    confirm: 'Inspect the capillary tubing color/ID between the column outlet and UV detector (e.g., red 0.12 mm vs. wide blue/green tubing) and verify ferrules seat bottomed-out in matching port styles.',
     fix: 'Use narrow-bore tubing (0.12–0.17 mm ID), as short as practical, between injector, column and detector, and reseat fittings flush against the port.',
+  },
+  {
+    id: 'cyclic-baseline',
+    category: 'Baseline',
+    title: 'Baseline waves up and down in a slow sine pattern',
+    prompt: 'All five peaks elute right on time and pressure is steady, but the baseline rises and falls in a smooth, repeating wave every few minutes.',
+    base: BASE_METHOD,
+    makeFault: (base) => ({ ...base, fault: { baselineWave: { amp: 24, period: 3.2 } } }),
+    choices: [
+      {
+        id: 'dying-lamp',
+        label: 'Aging deuterium UV lamp',
+        why: 'A failing lamp creates rapid, random high-frequency fuzz rather than a slow, smooth sine wave.',
+      },
+      {
+        id: 'cyclic-temp',
+        label: 'Room/oven temperature cycling or incomplete gradient mixing',
+        correct: true,
+        why: 'Periodic room HVAC drafts, an open oven door, or uneven proportioning-valve blending create cyclic refractive-index or UV-absorbance waves that roll through the flow cell at a regular period.',
+      },
+      {
+        id: 'flow-cell-bubble',
+        label: 'Air bubbles passing through the UV flow cell',
+        why: 'Flow-cell bubbles cause sudden, needle-thin spikes, not a smooth, gentle wave.',
+      },
+      {
+        id: 'clogged-frit',
+        label: 'Partially blocked column inlet frit',
+        why: 'A plugged frit raises backpressure; it does not produce a slow sinusoidal baseline wave.',
+      },
+    ],
+    confirm: 'Run an isocratic blank (premixed bottle, no proportioning): if the wave stops, the pump mixer or proportioning valve is pulsing; if it continues, track room AC cycles or oven temperature stability.',
+    fix: 'Keep the column oven door closed and shielded from lab HVAC vents, ensure the mobile-phase pre-heater is connected, and service the gradient mixer or proportioning valve if the wave only appears when blending channels.',
+  },
+  {
+    id: 'flat-top',
+    category: 'Peak shape',
+    title: 'One tall peak has a squared-off flat top',
+    prompt: 'You injected a concentrated sample. Four peaks look normal, but caffeine climbs steeply and hits a dead-flat horizontal ceiling while pressure stays normal.',
+    base: BASE_METHOD,
+    makeFault: (base, refSim) => {
+      const maxOther = Math.max(...refSim.peaks.map((q) => q.height));
+      return {
+        ...base,
+        fault: {
+          peakOverrides: { caff: { concMult: 6.0 } },
+          clipY: Math.round(maxOther * 1.45),
+        },
+      };
+    },
+    choices: [
+      {
+        id: 'inlet-void',
+        label: 'Column inlet void',
+        why: 'An inlet void splits every peak into twin shoulders rather than slicing the top off one tall peak.',
+      },
+      {
+        id: 'detector-sat',
+        label: 'Detector saturation (signal maxed out the UV linear range)',
+        correct: true,
+        why: 'At very high absorbance (typically above ~2–3 AU), less than 1% of the UV light reaches the photodiode (or the electronics hit their voltage ceiling). The detector cannot read any higher, so the apex flattens into a horizontal shelf and peak area becomes nonlinear.',
+      },
+      {
+        id: 'silanol-tail',
+        label: 'Secondary silanol interactions on aging silica',
+        why: 'Silanol interactions drag out the back tail of basic drugs; they do not chop a peak off flat at the top.',
+      },
+      {
+        id: 'pump-bubble',
+        label: 'Air bubble in the pump head',
+        why: 'A pump bubble causes rhythmic pressure dips, not a flat-topped analyte peak.',
+      },
+    ],
+    confirm: 'Dilute the sample 5× (or cut injection volume 5×) and re-inject: the sharp peak top returns, and you will see the peak area was previously under-reported.',
+    fix: 'Dilute the sample, reduce injection volume, or monitor a weaker absorbance wavelength so peak tops stay within the detector’s linear range (well below ~2 AU).',
+  },
+  {
+    id: 'negative-peak',
+    category: 'Baseline',
+    title: 'A sharp downward dip plunges below baseline at t₀',
+    prompt: 'At 215 nm with methanol (B), all five analyte peaks look normal, but right at the dead time (t₀ ≈ 1.6 min) a sharp negative peak plunges below zero and recovers.',
+    base: { ...BASE_METHOD, solvent: 'MeOH', lambda: 215, runTime: 18 },
+    makeFault: (base, refSim) => ({
+      ...base,
+      fault: {
+        ghostPeaks: [{ tR: refSim.geo.t0, sigma: 0.065, height: -85 }],
+      },
+    }),
+    choices: [
+      {
+        id: 'neg-diluent',
+        label: 'Sample diluent absorbs less UV (or has a different RI) than the mobile phase',
+        correct: true,
+        why: 'When the unretained plug of pure water or weak sample solvent reaches the UV cell at t₀, it briefly replaces the more strongly UV-absorbing methanol mobile phase (and shifts refractive index). Because less light is absorbed than during the baseline, the detector logs a sharp dip below zero.',
+      },
+      {
+        id: 'carryover',
+        label: 'Autosampler needle carryover',
+        why: 'Carryover produces a positive peak at a retained analyte’s retention time, not a negative dip at t₀.',
+      },
+      {
+        id: 'salt-precip',
+        label: 'Buffer salt precipitated in the column',
+        why: 'Salt precipitation spikes system backpressure; it does not create a clean negative peak at t₀.',
+      },
+      {
+        id: 'dead-vol',
+        label: 'Post-column dead volume',
+        why: 'Dead volume widens all positive peaks; it cannot make the signal drop below the baseline.',
+      },
+    ],
+    confirm: 'Inject a blank filled with the exact starting mobile phase: the negative dip at t₀ disappears when sample solvent matches the eluent.',
+    fix: 'Dissolve samples in starting mobile phase rather than pure water, or choose a detection wavelength where the mobile phase absorbs less. (If *every* analyte peak points downward, check the detector polarity setting.)',
+  },
+  {
+    id: 'salt-precip',
+    category: 'Pressure',
+    title: 'Pressure starts normal, then rockets up late in the gradient',
+    prompt: 'You are running a phosphate buffer (A) with acetonitrile (B) ramping to 90% B. Pressure starts fine, then climbs steeply past ~65% B and stays dangerously high.',
+    base: BASE_METHOD,
+    makeFault: (base) => ({ ...base, fault: { pressureSalt: { startPhi: 0.62, maxAdd: 320 } } }),
+    choices: [
+      {
+        id: 'meoh-visc',
+        label: 'Normal methanol-water viscosity hump',
+        why: 'Methanol-water viscosity peaks in the *middle* (~40–50% B) and falls again at 90% B — it does not shoot up sharply above 65% ACN and stay pinned high.',
+      },
+      {
+        id: 'salt-precip',
+        label: 'Buffer salt precipitated out of solution in high % organic',
+        correct: true,
+        why: 'Inorganic buffers like potassium or sodium phosphate are insoluble in high concentrations of acetonitrile. Once the gradient crosses ~60–70% ACN, salt crystals crash out of solution inside the mixer, tubing, and column inlet frit, driving backpressure skyward.',
+      },
+      {
+        id: 'leak',
+        label: 'Pre-column fitting leak',
+        why: 'A leak drops pressure rather than causing a steep late-gradient pressure surge.',
+      },
+      {
+        id: 'temp-high',
+        label: 'Column oven set too hot',
+        why: 'Higher temperature thins the solvent and lowers pressure.',
+      },
+    ],
+    confirm: 'Mix your aqueous buffer (A) and acetonitrile (B) at 10:90 in a clear test tube on the bench: cloudiness or white salt crystals confirm immiscibility/precipitation immediately.',
+    fix: 'Stop the gradient and flush gently with warm, salt-free water (never 100% organic!) to redissolve precipitated salts. Prevent it by lowering buffer strength (typically ≤ 20 mM), lowering max %B, or switching to methanol or a more organic-soluble buffer.',
+  },
+  {
+    id: 'phase-collapse',
+    category: 'Retention',
+    title: 'After running 100% water, every peak lost retention and dumped near t₀',
+    prompt: 'You ran a standard C18 column in 100% aqueous buffer and paused flow briefly. Now retention has collapsed — peaks rush out right near t₀ with distorted, broadened shapes while pressure stays normal.',
+    base: { ...BASE_METHOD, mode: 'isocratic', pctB: 25, runTime: 18 },
+    makeFault: (base) => ({ ...base, fault: { dewet: 0.82, broadening: 1.5, tailing: 1.4 } }),
+    choices: [
+      {
+        id: 'dewet',
+        label: 'Stationary phase dewetting (“phase collapse”) in 100% aqueous mobile phase',
+        correct: true,
+        why: 'In traditional hydrophobic C18, water’s high surface tension forces pure aqueous eluent out of the narrow hydrophobic pores — especially when pressure drops or flow stops. With the pores dewetted, analytes can no longer enter the C18 surface, so k collapses and peaks dump out near t₀.',
+      },
+      {
+        id: 'leak',
+        label: 'Pre-column fitting leak',
+        why: 'A pre-column leak lowers pressure and makes peaks elute much *later*, not collapsed early near t₀.',
+      },
+      {
+        id: 'clogged-frit',
+        label: 'Plugged column inlet frit',
+        why: 'A plugged frit spikes backpressure without collapsing retention factors toward t₀.',
+      },
+      {
+        id: 'ph-drift',
+        label: 'Mobile phase pH drifted upward',
+        why: 'A pH shift only moves ionizable acids (aspirin and ibuprofen); neutral acetaminophen, caffeine and methylparaben would not collapse toward t₀.',
+      },
+    ],
+    confirm: 'Flush the column with 15–20 column volumes of 100% acetonitrile or methanol, then re-equilibrate at ≥ 5–10% organic: if full retention returns, the pores were dewetted rather than permanently stripped.',
+    fix: 'Re-wet the column with 100% ACN or MeOH (warmed up to 40–60 °C if needed). For methods requiring 0–5% organic, switch to a water-wettable polar-endcapped or polar-embedded (“AQ”) C18 column.',
+  },
+  {
+    id: 'solvent-evap',
+    category: 'Retention',
+    title: 'Every peak crept later in a premixed isocratic bottle',
+    prompt: 'You premixed 40% ACN / 60% buffer in a single bottle yesterday morning and left the cap slightly loose. Today every single peak elutes noticeably later while pressure hardly changed.',
+    base: { ...BASE_METHOD, mode: 'isocratic', pctB: 40, runTime: 22 },
+    makeFault: (base) => ({ ...base, pctB: 34 }),
+    choices: [
+      {
+        id: 'evap',
+        label: 'Volatile organic solvent evaporated from the premixed mobile phase',
+        correct: true,
+        why: 'Acetonitrile (and methanol) evaporates much faster than water from an uncapped or loosely capped bottle. Over hours, a 40% ACN mix silently drifts down toward ~34% ACN — a weaker mobile phase that holds every compound on C18 noticeably longer.',
+      },
+      {
+        id: 'temp-high',
+        label: 'Column oven overheated',
+        why: 'A hotter oven makes peaks elute *earlier* and noticeably lowers backpressure, not later.',
+      },
+      {
+        id: 'ph-drift',
+        label: 'Buffer pH drifted upward',
+        why: 'Higher pH speeds up the two acidic peaks (aspirin and ibuprofen) and leaves neutral peaks untouched; here all five peaks moved later.',
+      },
+      {
+        id: 'pre-leak',
+        label: 'Large pre-column leak',
+        why: 'A leak large enough to delay peaks this much would also cut system backpressure sharply; here pressure is practically unchanged.',
+      },
+    ],
+    confirm: 'Prepare a fresh bottle of 40% ACN (or switch to online pump blending from sealed A and B bottles) and re-inject: retention times immediately return to yesterday’s reference.',
+    fix: 'Keep premixed mobile phases tightly sealed with proper solvent caps (or let the pump blend A and B online), and prepare fresh mixtures regularly.',
+  },
+  {
+    id: 'mass-overload',
+    category: 'Peak shape',
+    title: 'Only one late, concentrated peak has a “shark’s-fin” front',
+    prompt: 'The sample is dissolved in mobile phase, and the first four peaks are clean and symmetrical. Only ibuprofen — present at high concentration — leans forward with a steep back and elutes slightly early.',
+    base: BASE_METHOD,
+    makeFault: (base) => ({
+      ...base,
+      fault: {
+        peakOverrides: {
+          ibu: { concMult: 4.5, fronting: 2.4, tRShift: -0.45, broadening: 1.15 },
+        },
+      },
+    }),
+    choices: [
+      {
+        id: 'strong-solvent',
+        label: 'Sample dissolved in a solvent stronger than the mobile phase',
+        why: 'Solvent mismatch distorts weakly retained *early* peaks (like acetaminophen); late-eluting ibuprofen refocuses at the head of the column.',
+      },
+      {
+        id: 'mass-overload',
+        label: 'Column mass overload on ibuprofen',
+        correct: true,
+        why: 'When too much mass of one compound enters the column, its local concentration saturates the available C18 binding sites. Excess molecules cannot stick and race ahead in the mobile phase, pulling the peak maximum slightly earlier and stretching the leading edge into a classic shark’s-fin front.',
+      },
+      {
+        id: 'inlet-void',
+        label: 'Column inlet void',
+        why: 'An inlet void splits every peak across the chromatogram, not just one high-concentration late peak.',
+      },
+      {
+        id: 'silanol',
+        label: 'Secondary silanol interactions',
+        why: 'Silanol interactions cause *tailing* (steep front, drawn-out back) on basic drugs, whereas ibuprofen is an acid showing a fronted leading edge.',
+      },
+    ],
+    confirm: 'Dilute the sample 5–10× and re-inject: if ibuprofen’s shark’s-fin front turns symmetric (Tf ≈ 1.0) and its retention time moves slightly later back to the reference, mass overload is confirmed.',
+    fix: 'Dilute the sample or reduce the injection volume to stay within the stationary phase’s binding capacity, or move to a wider-ID / higher-capacity column.',
+  },
+  {
+    id: 'injector-precision',
+    category: 'Injector',
+    title: 'Same vial, identical retention and pressure — but areas dropped 35%',
+    prompt: 'You inject the exact same standard vial three times in a row. Pressure and every peak’s retention time and width stay rock steady, yet injection #2 came out ~35% smaller across all five peaks before injection #3 bounced back.',
+    base: BASE_METHOD,
+    makeFault: (base) => ({ ...base, fault: { concMult: 0.65 } }),
+    choices: [
+      {
+        id: 'pre-leak',
+        label: 'Pre-column fitting leak',
+        why: 'A pre-column leak lowers backpressure, shifts peaks later, and actually *increases* peak areas because bands pass through the detector more slowly.',
+      },
+      {
+        id: 'inj-bubble',
+        label: 'Air bubble in autosampler syringe, fast draw speed, or worn rotor seal',
+        correct: true,
+        why: 'When the autosampler draws a partial air bubble (low vial volume, unprimed syringe, or draw speed too fast for viscous solvent) — or a scratched rotor seal leaks during valve switching — less sample mass enters the column. Flow, pressure, and retention stay completely normal while every peak area drops together.',
+      },
+      {
+        id: 'dead-vol',
+        label: 'Post-column dead volume',
+        why: 'Dead volume makes peaks shorter and *wider* while keeping total peak area unchanged; here peak widths stayed sharp and areas dropped.',
+      },
+      {
+        id: 'wrong-lambda',
+        label: 'Wrong detector wavelength',
+        why: 'A wavelength error changes peak ratios differently for each compound and would not bounce back to normal on injection #3.',
+      },
+    ],
+    confirm: 'Run 6 consecutive replicate injections from one well-filled vial and check area %RSD (healthy autosamplers achieve < 0.5–1%). Watch the syringe barrel during draw for trapped bubbles.',
+    fix: 'Purge and prime the autosampler syringe, slow the draw speed, verify vial fill height and septum venting, and inspect or replace a worn injection-valve rotor seal or needle seat.',
   },
 ];
 
@@ -502,6 +802,7 @@ export function cardScore() {
 export function mount(el) {
   let progress = loadProgress();
   let filter = 'all'; // 'all' | 'unanswered' | 'missed'
+  let category = 'All';
   let currentId = CARDS[0].id;
   let heldId = null; // a card just answered stays put until the learner moves on, whatever the filter
   let showRef = true;
@@ -509,37 +810,48 @@ export function mount(el) {
   el.innerHTML = `
     <h1>Troubleshooting</h1>
     <p class="question">What causes high pressure, tailing, fronting, ghost peaks, drift and shifting retention?</p>
-    <p class="lead">Each card is a real-world symptom generated from the HPLC model. Compare the dark chromatogram and pressure trace to the normal reference (dashed grey), pick the cause, and read why it fits — and why the others don’t.</p>
+    <p class="lead">Each card is a real-world symptom generated from the HPLC model. Filter by symptom category to use this as a lab reference, or work through all ${CARDS.length} scenarios. Compare the dark chromatogram and pressure trace to the normal reference (dashed grey), pick the cause, and see how to confirm and fix it.</p>
     <div class="panel ts-bar">
       <div class="ts-score" id="score"></div>
       <div class="btn-row" style="margin-top:0">
         <div class="seg" id="filterSeg">
-          <button data-f="all" class="on">All (${CARDS.length})</button>
-          <button data-f="unanswered">Unanswered</button>
-          <button data-f="missed">Missed</button>
+          <button type="button" data-f="all" class="on" aria-pressed="true">All (${CARDS.length})</button>
+          <button type="button" data-f="unanswered" aria-pressed="false">Unanswered</button>
+          <button type="button" data-f="missed" aria-pressed="false">Missed</button>
         </div>
-        <button class="btn" id="resetProg">Reset score</button>
+        <button type="button" class="btn" id="resetProg">Reset score</button>
       </div>
+    </div>
+    <div class="preset-bar" id="catBar" role="group" aria-label="Filter by symptom category">
+      <span class="preset-label">Symptom</span>
+      ${CATEGORIES.map((cat) => {
+        const count = cat === 'All' ? CARDS.length : CARDS.filter((c) => c.category === cat).length;
+        return `<button type="button" class="chip ${cat === category ? 'on' : ''}" data-cat="${cat}" aria-pressed="${cat === category}">${cat} (${count})</button>`;
+      }).join('')}
     </div>
     <div class="ts-pills" id="pills"></div>
     <div id="cardHost"></div>
     <details class="math">
-      <summary>Show the troubleshooting checklist &amp; math</summary>
-      <p><b>1. Check pressure first:</b> <span class="eq">ΔP ∝ F · η · L / (d<sub>p</sub>² · ID²)</span>. Steady high pressure points to a blockage (frit/filter); steady low pressure + late peaks points to a leak; rhythmic ripples point to air in the pump head or a sticky check valve.</p>
-      <p><b>2. Check retention times:</b> if <i>all</i> peaks shift together, look at flow, % organic, or temperature (~1–2% per °C). If only <i>acids or bases</i> move while neutral peaks stay put, look at mobile phase pH relative to pKa.</p>
-      <p><b>3. Check peak shape:</b> uniform splitting on all peaks → inlet void; distortion only on early peaks → strong sample solvent; tailing (USP tailing factor <span class="eq">T<sub>f</sub> = W<sub>0.05</sub> / (2f) &gt; 1.5</span>) on basic compounds → silanol interactions; broad peaks with unchanged area &amp; retention → dead volume, usually between column and detector.</p>
-      <p><b>4. Check the baseline &amp; blanks:</b> razor-thin spikes → flow-cell bubbles; constant fuzz → aging UV lamp; smooth ramp tracking %B → solvent UV cutoff; extra peak in a blank at an analyte’s exact t<sub>R</sub> → needle carryover; extra-wide mystery peak → late eluter from the previous run.</p>
+      <summary>Show the systematic troubleshooting guide &amp; math</summary>
+      <p><b>0. Isolate before you replace (change one variable at a time):</b> Run a <i>blank injection</i> vs. a <i>no-injection gradient</i> to separate sample/injector problems from mobile-phase/column problems. For high pressure, stop the pump, wait for zero bar, and open fittings one by one from the detector back toward the pump until pressure drops.</p>
+      <p><b>1. Check pressure first:</b> <span class="eq">ΔP ∝ F · η · L / (d<sub>p</sub>² · ID²)</span>. Steady high pressure → blockage (frit/guard/filter); pressure spiking late in a gradient → buffer salt precipitation in high % organic; steady low pressure + late peaks → pre-column leak; rhythmic ripples → air in the pump head or a sticky check valve.</p>
+      <p><b>2. Check retention times:</b> if <i>all</i> peaks shift together, look at flow, % organic (including evaporation from a premixed bottle), or temperature (~1–2% per °C isocratic, less in gradients). If only <i>acids or bases</i> move while neutrals stay put, check mobile-phase pH vs. pKa. If retention suddenly collapses near t₀ after 100% water, suspect C18 dewetting.</p>
+      <p><b>3. Check peak shape:</b> uniform splitting on all peaks → inlet void or plugged frit; early-only fronting/splitting → strong sample solvent; single concentrated peak fronting + early → mass overload; flat-topped peak → detector saturation (&gt; 2–3 AU); tailing (USP tailing factor <span class="eq">T<sub>f</sub> = W<sub>0.05</sub> / (2f) &gt; 1.5</span>) on basic compounds → silanol interactions or low buffer strength; broad peaks with unchanged area &amp; retention → dead volume, usually between column and detector.</p>
+      <p><b>4. Check the baseline, blanks &amp; injector:</b> razor-thin spikes → flow-cell bubbles; constant fuzz → aging UV lamp; smooth ramp tracking %B → solvent UV cutoff; slow repeating wave → temperature cycling or poor mixing; negative dip at t₀ → weak/mismatched sample diluent; extra peak in blank at exact t<sub>R</sub> → needle/seat/rotor carryover; extra-wide mystery peak → late eluter from the prior run; identical t<sub>R</sub> &amp; pressure but erratic peak areas → syringe bubble, fast draw speed, or worn rotor seal.</p>
+      <p><b>5. Use your senses at the bench:</b> white salt crust at fittings or pump heads flags a slow buffer leak; rhythmic clicking/knocking in the pump suggests air or a sticking check valve; sweet/sharp solvent odor points to a hidden leak or overflowing waste bottle; any electrical burning smell means shut the instrument down immediately.</p>
     </details>`;
 
   const scoreEl = el.querySelector('#score');
   const pillsEl = el.querySelector('#pills');
   const hostEl = el.querySelector('#cardHost');
   const filterSeg = el.querySelector('#filterSeg');
+  const catBar = el.querySelector('#catBar');
 
   function visibleCards() {
-    if (filter === 'unanswered') return CARDS.filter((c) => c.id === heldId || !progress.answered[c.id]);
-    if (filter === 'missed') return CARDS.filter((c) => c.id === heldId || progress.answered[c.id] && !progress.answered[c.id].correct);
-    return CARDS;
+    const inCat = category === 'All' ? CARDS : CARDS.filter((c) => c.category === category);
+    if (filter === 'unanswered') return inCat.filter((c) => c.id === heldId || !progress.answered[c.id]);
+    if (filter === 'missed') return inCat.filter((c) => c.id === heldId || (progress.answered[c.id] && !progress.answered[c.id].correct));
+    return inCat;
   }
 
   function renderHeader() {
@@ -551,9 +863,11 @@ export function mount(el) {
     scoreEl.innerHTML = `<b>Score: ${correct} / ${total}</b> <span class="hint">(${done} answered${done ? ` · ${pct}% right` : ''})</span>
       <div class="ts-progress"><div style="width:${Math.round((done / total) * 100)}%"></div></div>`;
 
+    const inCat = category === 'All' ? CARDS : CARDS.filter((c) => c.category === category);
     const list = visibleCards();
-    const unCount = CARDS.filter((c) => !progress.answered[c.id]).length;
-    const missCount = CARDS.filter((c) => progress.answered[c.id] && !progress.answered[c.id].correct).length;
+    const unCount = inCat.filter((c) => !progress.answered[c.id]).length;
+    const missCount = inCat.filter((c) => progress.answered[c.id] && !progress.answered[c.id].correct).length;
+    filterSeg.querySelector('[data-f="all"]').textContent = `All (${inCat.length})`;
     filterSeg.querySelector('[data-f="unanswered"]').textContent = `Unanswered (${unCount})`;
     filterSeg.querySelector('[data-f="missed"]').textContent = `Missed (${missCount})`;
 
@@ -561,7 +875,7 @@ export function mount(el) {
       const idx = CARDS.indexOf(c) + 1;
       const ans = progress.answered[c.id];
       const cls = ['ts-pill', c.id === currentId ? 'active' : '', ans ? (ans.correct ? 'ok' : 'bad') : ''].filter(Boolean).join(' ');
-      return `<button class="${cls}" data-id="${c.id}" title="${c.title}">${idx}${ans ? (ans.correct ? ' ✓' : ' ✗') : ''}</button>`;
+      return `<button type="button" class="${cls}" data-id="${c.id}" title="${c.title}">${idx}${ans ? (ans.correct ? ' ✓' : ' ✗') : ''}</button>`;
     }).join('');
   }
 
@@ -576,7 +890,7 @@ export function mount(el) {
       const left = 48, right = w - 42, top = 14, bottom = h - 30;
       const plotW = right - left, plotH = bottom - top;
       const T = faultSim.params.runTime;
-      const n = 750;
+      const n = 1200;
       const faultYs = [], refYs = [];
       let yMin = 0, yMax = 25;
       for (let i = 0; i <= n; i++) {
@@ -592,9 +906,10 @@ export function mount(el) {
         }
       }
       yMax *= 1.12;
-      yMin = Math.min(0, yMin - 5);
+      yMin = yMin < -5 ? yMin * 1.15 : Math.min(0, yMin - 5);
       const X = (t) => left + (t / T) * plotW;
       const Y = (y) => bottom - ((y - yMin) / (yMax - yMin)) * plotH;
+      const yZero = Y(0);
 
       ctx.clearRect(0, 0, w, h);
       ctx.font = '11px system-ui';
@@ -608,8 +923,18 @@ export function mount(el) {
       ctx.save(); ctx.translate(12, top + plotH / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'center'; ctx.fillText(`UV ${faultSim.params.lambda} nm (mAU)`, 0, 0); ctx.restore();
       ctx.textAlign = 'right';
       const yStep = niceStep((yMax - yMin) / 4);
-      for (let y = 0; y <= yMax; y += yStep) {
-        ctx.fillText(String(Math.round(y)), left - 6, Y(y) + 4);
+      const yStart = Math.ceil(yMin / yStep) * yStep;
+      for (let y = yStart; y <= yMax; y += yStep) {
+        const yy = Y(y);
+        if (yy < top - 2 || yy > bottom + 2) continue;
+        ctx.beginPath(); ctx.moveTo(left, yy); ctx.lineTo(right, yy); ctx.stroke();
+        ctx.fillText(String(Math.round(y)), left - 6, yy + 4);
+      }
+
+      // Highlight zero baseline when negative peaks are present.
+      if (yMin < -10) {
+        ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 1.1;
+        ctx.beginPath(); ctx.moveTo(left, yZero); ctx.lineTo(right, yZero); ctx.stroke();
       }
 
       // Dashed %B gradient overlay if gradient mode.
@@ -633,15 +958,15 @@ export function mount(el) {
         ctx.stroke(); ctx.setLineDash([]);
       }
 
-      // Soft gradient fill under faulty chromatogram trace.
+      // Soft gradient fill under faulty chromatogram trace anchored to zero.
       const cGrad = ctx.createLinearGradient(0, top, 0, bottom);
       cGrad.addColorStop(0, 'rgba(15, 23, 42, 0.14)');
       cGrad.addColorStop(1, 'rgba(15, 23, 42, 0.01)');
       ctx.fillStyle = cGrad;
       ctx.beginPath();
-      ctx.moveTo(X(0), bottom);
+      ctx.moveTo(X(0), yZero);
       faultYs.forEach((y, i) => ctx.lineTo(X((i / n) * T), Y(y)));
-      ctx.lineTo(X(T), bottom);
+      ctx.lineTo(X(T), yZero);
       ctx.fill();
 
       // Faulty chromatogram trace.
@@ -655,6 +980,15 @@ export function mount(el) {
         drawPeakLabels(ctx, faultSim.sorted.filter((pk) => pk.eluted).map((pk) => ({
           text: pk.compound.name, x: X(pk.tR), y: Y(signalAt(faultSim, pk.tR)), color: pk.compound.ink,
         })), { left, right, top });
+        if (faultSim.fault?.ghostPeaks) {
+          ctx.font = '600 10.5px system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = '#c2410c';
+          for (const gp of faultSim.fault.ghostPeaks) {
+            if (gp.height < 0) {
+              const lx = Math.min(right - 45, Math.max(left + 45, X(gp.tR)));
+              ctx.fillText('Negative peak (t₀)', lx, Math.min(bottom - 4, Y(signalAt(faultSim, gp.tR)) + 14));
+            }
+          }
+        }
       } else if (faultSim.fault?.ghostPeaks) {
         ctx.font = '600 11px system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = '#c2410c';
         for (const gp of faultSim.fault.ghostPeaks) {
@@ -722,8 +1056,8 @@ export function mount(el) {
     const list = visibleCards();
     if (!list.length) {
       activeSims = null;
-      hostEl.innerHTML = `<div class="panel"><p>${filter === 'unanswered' ? 'You have answered every card.' : 'No missed cards.'} <button class="btn" id="showAll">Show all cards</button></p></div>`;
-      hostEl.querySelector('#showAll').addEventListener('click', () => { filter = 'all'; syncFilterUI(); renderCard(); });
+      hostEl.innerHTML = `<div class="panel"><p>${filter === 'unanswered' ? 'You have answered every card in this view.' : 'No missed cards in this view.'} <button type="button" class="btn" id="showAll">Show all cards</button></p></div>`;
+      hostEl.querySelector('#showAll').addEventListener('click', () => { filter = 'all'; category = 'All'; syncFilterUI(); renderCard(); });
       return;
     }
     if (!list.some((c) => c.id === currentId)) currentId = list[0].id;
@@ -740,6 +1074,17 @@ export function mount(el) {
     const pDiff = Math.round(faultSim.pressure - refSim.pressure);
     const pLabel = Math.abs(pDiff) <= 5 ? 'Normal' : pDiff > 0 ? `+${pDiff} bar vs normal` : `${pDiff} bar vs normal`;
     const pClass = Math.abs(pDiff) > 15 || faultSim.fault?.pressureRipple ? 'bad' : 'ok';
+
+    // Show USP Tailing Factor (Tf) stat on asymmetric peak cards.
+    const asymPeak = !faultSim.fault?.blankRun
+      ? [...faultSim.peaks].sort((a, b) => Math.abs(b.tf - 1) - Math.abs(a.tf - 1))[0]
+      : null;
+    const showTf = asymPeak && Math.abs(asymPeak.tf - 1) > 0.08;
+    const tfStat = showTf ? `
+      <div class="stat bad">
+        <div class="k">USP Tailing T<sub>f</sub> (${asymPeak.compound.name})</div>
+        <div class="v">${asymPeak.tf.toFixed(2)} <span style="font-size:12px;font-weight:600">${asymPeak.tf > 1 ? 'tailing' : 'fronting'}</span></div>
+      </div>` : '';
 
     const correctChoice = card.choices.find((c) => c.correct);
     const wrongChoices = card.choices.filter((c) => !c.correct);
@@ -759,6 +1104,7 @@ export function mount(el) {
             <div class="stat ${pClass}"><div class="k">Peak pressure (${faultSim.fault?.pressureRipple ? 'rippling' : pLabel})</div><div class="v">${Math.round(faultSim.pressure)} bar</div></div>
             <div class="stat"><div class="k">Normal pressure</div><div class="v">${Math.round(refSim.pressure)} bar</div></div>
             <div class="stat"><div class="k">Method</div><div class="v" style="font-size:14px">${faultSim.params.mode === 'gradient' ? `${faultSim.params.gradStart}–${faultSim.params.gradEnd}% ${faultSim.params.solvent}` : `${faultSim.params.pctB}% ${faultSim.params.solvent} iso`} · ${faultSim.params.lambda} nm</div></div>
+            ${tfStat}
           </div>
         </div>
         <div class="panel">
@@ -771,7 +1117,7 @@ export function mount(el) {
                 if (ch.correct) cls += ' right';
                 else if (ch.id === ans.choiceId) cls += ' wrong';
               }
-              return `<button class="${cls}" data-ch="${ch.id}" ${ans ? 'disabled' : ''}>
+              return `<button type="button" class="${cls}" data-ch="${ch.id}" ${ans ? 'disabled' : ''}>
                 <span class="ts-letter">${letter}</span>
                 <span>${ch.label}</span>
               </button>`;
@@ -780,16 +1126,17 @@ export function mount(el) {
           ${ans ? `
             <div class="why" id="verdict" tabindex="-1">
               <b>${ans.correct ? 'Correct.' : 'Not quite.'} Why (${correctChoice.label}):</b> ${correctChoice.why}
-              <p style="margin:8px 0 0"><b>In the lab:</b> ${card.fix}</p>
+              <p style="margin:8px 0 0"><b>Confirm it:</b> ${card.confirm}</p>
+              <p style="margin:6px 0 0"><b>In the lab:</b> ${card.fix}</p>
             </div>
             <div class="ts-others">
               <div class="label">Why the other choices don’t fit</div>
               ${wrongChoices.map((w) => `<p><b>${w.label}:</b> ${w.why}</p>`).join('')}
             </div>
-          ` : `<p class="hint" style="margin-top:12px">Pick an answer to see the physical explanation and why the other choices do not match this trace.</p>`}
+          ` : `<p class="hint" style="margin-top:12px">Pick an answer to see the physical explanation, how to confirm it at the bench, and why the other choices do not match this trace.</p>`}
           <div class="btn-row" style="margin-top:16px;justify-content:space-between">
-            <button class="btn" id="prevCard" ${idxInList === 0 ? 'disabled' : ''}>← Previous</button>
-            <button class="btn primary" id="nextCard">${idxInList < list.length - 1 ? 'Next card →' : 'Back to first'}</button>
+            <button type="button" class="btn" id="prevCard" ${idxInList === 0 ? 'disabled' : ''}>← Previous</button>
+            <button type="button" class="btn primary" id="nextCard">${idxInList < list.length - 1 ? 'Next card →' : 'Back to first'}</button>
           </div>
         </div>
       </div>`;
@@ -830,7 +1177,16 @@ export function mount(el) {
   }
 
   function syncFilterUI() {
-    for (const b of filterSeg.querySelectorAll('button')) b.classList.toggle('on', b.dataset.f === filter);
+    for (const b of filterSeg.querySelectorAll('button')) {
+      const active = b.dataset.f === filter;
+      b.classList.toggle('on', active);
+      b.setAttribute('aria-pressed', String(active));
+    }
+    for (const b of catBar.querySelectorAll('button')) {
+      const active = b.dataset.cat === category;
+      b.classList.toggle('on', active);
+      b.setAttribute('aria-pressed', String(active));
+    }
   }
 
   filterSeg.addEventListener('click', (e) => {
@@ -838,6 +1194,15 @@ export function mount(el) {
     if (!b) return;
     heldId = null;
     filter = b.dataset.f;
+    syncFilterUI();
+    renderCard();
+  });
+
+  catBar.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-cat]');
+    if (!b) return;
+    heldId = null;
+    category = b.dataset.cat;
     syncFilterUI();
     renderCard();
   });
@@ -854,6 +1219,7 @@ export function mount(el) {
     progress = { answered: {} };
     saveProgress(progress);
     filter = 'all';
+    category = 'All';
     syncFilterUI();
     currentId = CARDS[0].id;
     renderCard();

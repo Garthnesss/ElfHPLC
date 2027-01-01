@@ -94,7 +94,13 @@ export function retentionFactor(c, phi, p) {
   const kNeutral = Math.pow(10, c.logkw - S * phi - 0.01 * (p.temp - 30));
   const fn = fractionNeutral(c, p.pH);
   const kIon = kNeutral / 15; // charged molecules prefer water, so they barely stick
-  return fn * kNeutral + (1 - fn) * kIon;
+  const k = fn * kNeutral + (1 - fn) * kIon;
+  return p.fault?.dewet ? k * (1 - p.fault.dewet) : k;
+}
+
+// Exact USP tailing factor Tf = W0.05 / (2f) for our split-Gaussian peak shape.
+export function tailingFactor(tail = 0, front = 0) {
+  return ((1 + front) + (1 + tail)) / (2 * (1 + front));
 }
 
 export function columnGeometry(p) {
@@ -160,6 +166,7 @@ export function simulate(p) {
   const sigmaPost = fault && fault.postColumnVol ? fault.postColumnVol / 1000 / p.flow : 0; // min
 
   const peaks = (p.compounds || COMPOUNDS).map((c) => {
+    const ov = fault?.peakOverrides?.[c.id] || null;
     let tR, kElute;
     if (p.mode === 'isocratic') {
       kElute = retentionFactor(c, p.pctB / 100, p);
@@ -178,28 +185,44 @@ export function simulate(p) {
       tR = t;
       kElute = retentionFactor(c, phiProgram(p, t - geo.t0), p);
     }
+    if (ov?.tRShift) tR = Math.max(geo.t0 * 1.02, tR + ov.tRShift);
     const sigmaCol = geo.t0 * (1 + kElute) / Math.sqrt(N);
-    const sigma = Math.sqrt(sigmaCol * sigmaCol + sigmaInj * sigmaInj + sigmaPost * sigmaPost) * broaden;
+    const sigma = Math.sqrt(sigmaCol * sigmaCol + sigmaInj * sigmaInj + sigmaPost * sigmaPost) * broaden * (ov?.broadening || 1);
     const absorb = absorptivity(c, p.lambda);
+    const concScale = (fault?.concMult ?? 1) * (ov?.concMult ?? 1);
     // The detector sees concentration, not mass: at half the flow a band sits in the cell twice as long.
-    const area = c.conc * absorb * p.injVol * 60 / p.flow; // mAU·s
+    const area = c.conc * concScale * absorb * p.injVol * 60 / p.flow; // mAU·s
     const height = area / (sigma * 60 * Math.sqrt(2 * Math.PI));
     const kApparent = (tR - geo.t0) / geo.t0;
     return {
       compound: c, tR, k: kApparent, kElute, sigma, w50: 2.355 * sigma, area, height,
       fracNeutral: fractionNeutral(c, p.pH), eluted: tR <= p.runTime,
-      plates: Math.pow(tR / sigma, 2),
+      plates: Math.pow(tR / sigma, 2), tail: 0, front: 0, tf: 1,
     };
   });
 
   const sorted = [...peaks].sort((a, b) => a.tR - b.tR);
+  const firstId = sorted[0]?.compound.id;
   for (let i = 0; i < sorted.length; i++) {
     const a = sorted[i], b = sorted[i + 1];
     a.rsNext = b ? 1.18 * (b.tR - a.tR) / (a.w50 + b.w50) : null;
     a.nextName = b ? b.compound.name : null;
+    const isEarly = a.compound.id === firstId || a.tR < geo.t0 * 2.2;
+    const ov = fault?.peakOverrides?.[a.compound.id] || null;
+    const tail = ov?.tailing ?? (fault?.tailing && (!fault.tailingFilter || fault.tailingFilter === a.compound.type) ? fault.tailing : 0);
+    const front = ov?.fronting ?? (fault?.fronting && (!fault.earlyOnly || isEarly) ? fault.fronting : 0);
+    a.tail = tail;
+    a.front = front;
+    a.tf = tailingFactor(tail, front);
   }
 
-  return { params: { ...p }, geo, u, Dm, vd, N, pressure, pressureFactor, etaMax, peaks, sorted, injTime, fault };
+  const sim = { params: { ...p }, geo, u, Dm, vd, N, pressure, pressureFactor, etaMax, peaks, sorted, injTime, fault };
+  if (fault && (fault.pressureCreep || fault.pressureSalt)) {
+    let peakP = pressure;
+    for (let i = 0; i <= 60; i++) peakP = Math.max(peakP, pressureAt(sim, (i / 60) * p.runTime));
+    sim.pressure = peakP;
+  }
+  return sim;
 }
 
 function sampleRange(a, b, n) {
@@ -248,6 +271,11 @@ export function pressureAt(sim, t) {
   const mult = f && f.pressureMult != null ? f.pressureMult : 1;
   let bar = eta * sim.pressureFactor * mult;
   if (f && f.pressureCreep) bar += f.pressureCreep * t;
+  if (f && f.pressureSalt) {
+    const { startPhi = 0.6, maxAdd = 190 } = f.pressureSalt;
+    const excess = Math.max(0, (phi - startPhi) / Math.max(0.05, 1 - startPhi));
+    bar += maxAdd * excess * excess;
+  }
   if (f && f.pressureRipple) {
     const { amp, period } = f.pressureRipple;
     const phase = (t % period) / period;
@@ -270,8 +298,8 @@ export function signalAt(sim, t, noise = 0) {
     const firstId = sim.sorted[0]?.compound.id;
     for (const pk of sim.peaks) {
       const isEarly = pk.compound.id === firstId || pk.tR < sim.geo.t0 * 2.2;
-      const tail = f && f.tailing && (!f.tailingFilter || f.tailingFilter === pk.compound.type) ? f.tailing : 0;
-      const front = f && f.fronting && (!f.earlyOnly || isEarly) ? f.fronting : 0;
+      const tail = pk.tail || 0;
+      const front = pk.front || 0;
       if (f && f.split && (!f.split.earlyOnly || isEarly)) {
         const { offset, ratio } = f.split;
         const w1 = 1 / (1 + ratio);
@@ -296,6 +324,7 @@ export function signalAt(sim, t, noise = 0) {
   }
   const totalNoise = noise + (f && f.noise ? f.noise : 0);
   if (totalNoise) y += (noise ? (Math.random() - 0.5) * noise : 0) + (f && f.noise ? detNoise(t) * f.noise : 0);
+  if (f && f.clipY != null && y > f.clipY) y = f.clipY;
   return y;
 }
 

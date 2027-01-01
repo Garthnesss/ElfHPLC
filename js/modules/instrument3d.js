@@ -13,6 +13,7 @@ const PARTS = [
     why: 'The pump draws from these bottles for the entire run. Dust, microbes in old buffer, or dissolved air all end up in your column or detector.',
     chem: 'Solvent names, bottle fill levels, and which channel (A, B, C, D) feeds each percentage.',
     wrong: 'An empty or loose bottle lets the pump pull air: pressure ripples and retention times jump. Old aqueous buffer grows microbes that clog inlet frits.',
+    care: 'Replace aqueous buffers every few days, keep premixed bottles capped so organic does not evaporate, and inspect or sonicate inlet sinker filters if flow starves.',
   },
   {
     id: 'pump', name: 'Pump & degasser',
@@ -20,20 +21,23 @@ const PARTS = [
     why: 'Retention time depends directly on flow and %B precision. Removing dissolved air prevents bubbles from forming when pressure drops in the detector.',
     chem: 'Flow rate, %B or gradient timetable, and min/max pressure limits.',
     wrong: 'Rhythmic pressure ripples mean a bubble or sticky check valve. Steady high pressure means a blockage; low pressure means a leak or empty bottle.',
+    care: 'Flush buffer salts out with water before shutting down, keep rear-seal wash running when using buffers, and replace piston seals and check valves on a regular schedule.',
   },
   {
     id: 'sampler', name: 'Autosampler',
     what: 'Draws an exact microliter volume from a sample vial with a precision needle and switches a high-pressure valve to sweep that plug onto the column.',
     why: 'Injection volume must be identical across standards and unknowns so peak areas compare fairly. Needle washing removes sticky traces between vials.',
     chem: 'Injection volume, draw speed, needle wash, and sequence vial positions.',
-    wrong: 'Poor needle washing causes carryover peaks in blanks. Sample dissolved in 100% organic splits or fronts early peaks.',
+    wrong: 'Poor needle washing causes carryover peaks in blanks. Sample dissolved in 100% organic splits or fronts early peaks. Air in the syringe or a worn rotor seal causes erratic peak areas.',
+    care: 'Keep needle-wash vials topped up with fresh strong solvent, flush buffered systems with water so salt does not scratch the rotor seal, and replace rotor seals and needle seats at preventive intervals.',
   },
   {
     id: 'oven', name: 'Column oven',
     what: 'Holds the column at a steady temperature (often 30–40 °C) and pre-heats incoming solvent.',
-    why: 'Retention shifts roughly 1–2% per °C. Without an oven, peaks drift as the room warms. Higher temperatures also thin the mobile phase and lower backpressure.',
+    why: 'Retention shifts roughly 1–2% per °C in isocratic runs (less in a gradient). Without an oven, peaks drift as the room warms. Higher temperatures also thin the mobile phase and lower backpressure.',
     chem: 'Left/right temperature setpoints and ready/not-ready temperature tolerance.',
     wrong: 'Starting a sequence before the oven equilibrates causes retention drift on the first few injections.',
+    care: 'Keep the oven door fully closed, check that pre-heater capillary fittings are dry and leak-free, and confirm actual temperature matches the setpoint.',
   },
   {
     id: 'column', name: 'C18 Column',
@@ -41,6 +45,7 @@ const PARTS = [
     why: 'Each compound spends a different fraction of time stuck to the C18 chains (retention factor k), so they travel at different average speeds.',
     chem: 'Column description and serial tracking; flow, gradient and temperature are set in the method.',
     wrong: 'An inlet void splits every peak; a plugged frit raises pressure; worn C18 exposes silanols, which make basic compounds tail.',
+    care: 'Use a guard column and 0.22–0.45 µm sample filters, ramp flow gradually on startup to avoid bed shock, flush all buffer salts out with water before storing in organic/water, and stay within the rated pH and temperature limits.',
   },
   {
     id: 'detector', name: 'UV detector',
@@ -48,6 +53,7 @@ const PARTS = [
     why: 'Absorbance follows Beer–Lambert (A = ε · path · concentration), so peak area tracks concentration. Each compound has its own absorption bands, so the wavelength decides which ones you see well.',
     chem: 'Signal wavelength, bandwidth, reference wavelength, and peak width / data rate.',
     wrong: 'Air bubbles in the flow cell cause razor-thin spikes. An aging lamp creates fuzzy baseline noise. Working near a solvent’s UV cutoff makes the baseline climb during gradients.',
+    care: 'Track deuterium lamp hours (typically 1,500–2,000 h), run lamp intensity and wavelength checks periodically, and never reverse-flush a dirty column through the flow cell.',
   },
 ];
 
@@ -364,6 +370,7 @@ export function mount(el) {
       <div class="label">Why it matters</div><p>${part.why}</p>
       <div class="label">Where you set it in ChemStation</div><p>${part.chem}</p>
       <div class="label">When it goes wrong</div><p>${part.wrong}</p>
+      <div class="label">Preventive care</div><p>${part.care}</p>
       ${part.id === 'detector' ? `<div class="btn-row" style="margin-top:12px"><a href="#flowcell" class="btn primary">Explore 3D UV Flow Cell &amp; Beer–Lambert →</a></div>` : ''}`;
   }
 

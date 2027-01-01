@@ -81,9 +81,9 @@ const PRESETS = [
     why: '<b>Why gradients exist:</b> no single solvent strength suits all five compounds. At a fixed 40% ACN acetaminophen and caffeine are out within 3 minutes, aspirin takes 7, methylparaben takes 12 and comes out low and wide, and ibuprofen is still on the column when the run ends (it would need over an hour). Make it stronger to rush ibuprofen out and the early peaks pile up near t₀. A gradient does both jobs in one run.',
   },
   {
-    id: 'big-inj', label: 'Overloaded injection (80 µL)',
+    id: 'big-inj', label: 'Volume overload (80 µL)',
     params: { ...DEFAULTS, injVol: 80 },
-    why: '<b>Large injection plug:</b> injecting 80 µL makes peak areas 8× larger, but the wide starting plug smears early peaks and hurts resolution.',
+    why: '<b>Volume overload:</b> injecting an oversized 80 µL plug makes peak areas 8× larger, but the wide starting band smears early peaks and hurts resolution. (Too much analyte <i>mass</i> causes a separate problem — mass overload — which fronts peaks into a shark’s-fin shape and shifts retention earlier.)',
   },
 ];
 
@@ -669,7 +669,7 @@ function explain(key, a, b) {
         ? `<b>Why gradients exist:</b> with one fixed solvent you must compromise. Strong enough to move the greasy compounds, and the early peaks crowd together near t₀; weak enough to separate the early ones, and the greasy ones take forever and come out low and wide. A gradient starts weak to separate early peaks, then ramps stronger to push sticky ones out sharp.`
         : `<b>Isocratic</b> uses one fixed solvent mix. It is simple and reproducible, but late peaks grow wide and short, and very greasy compounds like ibuprofen may stay stuck on the column.`;
     case 'solvent':
-      return `<b>Why:</b> methanol is a weaker reversed-phase solvent than acetonitrile, so you need more of it for the same retention. ${caffLine} Methanol-water mixtures are also more viscous (look at the pressure hump below), shifting peak pressure from ${Math.round(a.pressure)} to ${Math.round(b.pressure)} bar. Methanol also absorbs UV below ~205 nm.`;
+      return `<b>Why:</b> methanol is a weaker reversed-phase solvent than acetonitrile, so you need more of it for the same retention. ${caffLine} Methanol-water mixtures are also more viscous (look at the pressure hump below), shifting peak pressure from ${Math.round(a.pressure)} to ${Math.round(b.pressure)} bar. Methanol’s UV cutoff is ~205 nm (where 1 cm already blocks 90% of light), so gradients climb unless you stay near 230 nm or higher.`;
     case 'pH': {
       const aspA = byId(a, 'asp'), aspB = byId(b, 'asp');
       return `<b>Why:</b> aspirin (pKa 3.5) and ibuprofen (pKa 4.4) are weak acids. Below their pKa they stay neutral and greasy, sticking to C18. Above their pKa they ionize and prefer water. At pH ${fmt(pb.pH, 1)} aspirin is ${Math.round(aspB.fracNeutral * 100)}% neutral (was ${Math.round(aspA.fracNeutral * 100)}%), and its t<sub>R</sub> ${dir(aspA.tR, aspB.tR)} to ${fmt(aspB.tR)} min. Neutral caffeine and acetaminophen barely move.`;

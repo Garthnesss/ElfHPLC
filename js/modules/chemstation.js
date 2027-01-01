@@ -54,7 +54,7 @@ const SECTIONS = [
     items: [
       {
         id: 'temp', name: 'Temperature (°C)', simKey: 'temp',
-        phys: 'Controls mobile-phase viscosity (lowering pressure when warm) and shifts the balance toward the liquid: sticking to C18 releases heat, so warmth works against it. Retention drops ~1–2% per °C.',
+        phys: 'Controls mobile-phase viscosity (lowering pressure when warm) and shifts the balance toward the liquid: sticking to C18 releases heat, so warmth works against it. Retention drops ~1–2% per °C in isocratic runs (less in a gradient, where the rising organic does most of the work).',
         where: 'Set up Column Thermostat → Temperature, left and right.',
         watch: 'Keep both sides matched and wait for the ready tolerance before starting a sequence.',
       },

@@ -219,7 +219,7 @@ export const QUIZZES = {
         { id: 'b', label: 'To cool the needle before it enters the next vial', no: 'Temperature is not the issue.' },
         { id: 'c', label: 'To dilute the next sample to the right strength', no: 'A wash must never change the next sample.' },
       ],
-      explain: 'Hydrophobic analytes stick to the needle exterior and valve rotor seal; without a strong wash they appear as a ghost peak in the next injection.',
+      explain: 'Hydrophobic analytes cling to the outside of the injection needle; without a strong wash vial they ride into the next run as a carryover peak. (If carryover persists even with a strong wash, suspect the needle seat or valve rotor seal.)',
     },
     {
       id: 'inst3',
@@ -229,7 +229,7 @@ export const QUIZZES = {
         { id: 'b', label: 'The lamp drifts brighter as it warms up during the run', no: 'That would drift in every run, not follow %B.' },
         { id: 'c', label: 'The peaks grow wider and merge into the baseline', no: 'The climb is there in a blank run too.' },
       ],
-      explain: 'Every solvent has a UV cutoff. Methanol absorbs below ~205 nm, whereas acetonitrile stays transparent down to ~190 nm.',
+      explain: 'At methanol’s ~205 nm UV cutoff, 1 cm of pure solvent already blocks 90% of the light, and it still absorbs noticeably ~25 nm above that (around 230 nm). Acetonitrile’s cutoff is ~190 nm, so it stays much cleaner at low UV.',
     },
     {
       id: 'inst4',

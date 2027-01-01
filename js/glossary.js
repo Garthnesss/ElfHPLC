@@ -34,17 +34,24 @@ const TERMS = {
   std: ['Standard', 'A sample whose concentration you already know, used to turn area into concentration.'],
   loq: ['LOQ', 'Limit of quantitation: the smallest amount you can measure reliably.'],
   colvol: ['Column volume', 'The liquid that fits in the packed column, about 1.6 mL for 150 × 4.6 mm.'],
+  dwell: ['Dwell volume', 'The volume between the pump’s mixing point and the column inlet. A gradient reaches the column delayed by dwell volume ÷ flow rate.'],
+  guard: ['Guard column', 'A short, inexpensive cartridge before the analytical column that traps dirt and strongly retained junk before it ruins the main column.'],
+  tf: ['Tailing factor Tf', 'USP measure of peak symmetry at 5% height (W₀.₀₅ / 2f). 1.0 is symmetric; > 1.5 means tailing, < 1.0 means fronting.'],
+  overload: ['Mass vs. volume overload', 'Too much injection volume widens early peaks; too much analyte mass saturates the C18 sites, fronting the peak into a shark’s-fin shape.'],
+  dewet: ['Dewetting (phase collapse)', 'In 100% water on standard C18, water’s surface tension pushes liquid out of the oily pores, collapsing retention until you re-wet with pure organic.'],
+  backflush: ['Reverse flush', 'Flipping a column backward (disconnected from the detector) at half flow with buffer-free solvent to push trapped particles off the inlet frit.'],
+  carryover: ['Carryover', 'Trace sample from one injection riding into the next run on the needle exterior, needle seat, or valve rotor seal.'],
 };
 
 const PAGES = {
   separation: ['c18', 'bead', 'frit', 'mobile', 'acn', 'k', 't0'],
   column: ['c18', 'bead', 'plates', 'vd', 'mobile'],
-  simulator: ['rp', 'c18', 'mobile', 'acn', 'iso', 'tr', 't0', 'k', 'plates', 'rs', 'pka'],
-  instrument: ['mobile', 'c18', 'buffer', 'frit', 'valve', 'rotor', 'void', 'silanol', 'dad', 'cutoff'],
+  simulator: ['rp', 'c18', 'mobile', 'acn', 'iso', 'dwell', 'tr', 't0', 'k', 'plates', 'rs', 'pka', 'overload'],
+  instrument: ['mobile', 'c18', 'buffer', 'frit', 'guard', 'valve', 'rotor', 'void', 'silanol', 'dad', 'cutoff'],
   calibration: ['std', 'beer', 'eps', 'loq'],
-  bench: ['mobile', 'acn', 'frit', 'iso', 'colvol', 'front'],
-  troubleshooting: ['frit', 'valve', 'void', 'front', 'silanol', 'endcap', 'ghost', 'pka', 'buffer', 'cutoff', 'iso'],
-  chemstation: ['mobile', 'acn', 'iso', 'dad', 'bw', 'eps', 'cutoff', 'vd', 'loq', 'colvol'],
+  bench: ['mobile', 'acn', 'frit', 'guard', 'iso', 'colvol', 'dwell', 'front'],
+  troubleshooting: ['frit', 'guard', 'backflush', 'valve', 'void', 'front', 'tf', 'overload', 'dewet', 'silanol', 'endcap', 'ghost', 'carryover', 'pka', 'buffer', 'cutoff', 'iso'],
+  chemstation: ['mobile', 'acn', 'iso', 'dwell', 'dad', 'bw', 'eps', 'cutoff', 'vd', 'loq', 'colvol', 'carryover'],
   flowcell: ['grating', 'slit', 'beer', 'eps', 'lmax', 'au', 'cutoff'],
 };
 

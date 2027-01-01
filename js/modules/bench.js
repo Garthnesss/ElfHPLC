@@ -53,6 +53,28 @@ const HABITS = [
     base: { ...DEFAULTS, runTime: 16 },
     badParams: { ...DEFAULTS, leftoverB: 16, runTime: 16 },
   },
+  {
+    id: 'flush-buffer',
+    tab: 'Flush buffers first',
+    goodTitle: 'Did it: water flush before high organic / storage',
+    badTitle: 'Skipped it: phosphate buffer hit 90% ACN (salt precipitated)',
+    why: '<b>Why flush buffers before high organic or storage?</b> Inorganic buffers like phosphate dissolve easily in water, but crash out as solid crystals when they meet high % acetonitrile. Crystals plug the column inlet frit, spike backpressure, and scratch pump and rotor seals. Flushing 5–10 column volumes of salt-free water before high-organic washes or storage prevents salt precipitation completely.',
+    math: 'Buffer solubility drops steeply above ~60–70% ACN. Always bridge buffered mobile phases and high-organic storage solvents with a salt-free water flush (and never store a column in buffer).',
+    base: { ...DEFAULTS, runTime: 16 },
+    badFault: { pressureSalt: { startPhi: 0.58, maxAdd: 330 } },
+    showPressure: true,
+  },
+  {
+    id: 'guard-ramp',
+    tab: 'Guard & ramp flow',
+    goodTitle: 'Did it: guard cartridge + gradual flow ramp',
+    badTitle: 'Skipped it: no guard + pressure shock (inlet void)',
+    why: '<b>Why use a guard column and ramp flow gently?</b> A cheap replaceable guard cartridge traps sample particulates and sticky matrix before they foul your analytical column’s inlet frit. Ramping flow up gradually over 1–2 minutes on startup also prevents sudden hydraulic pressure shocks from compressing the packed silica bed into an inlet void — once a void opens, every peak splits into a doublet.',
+    math: 'A sudden flow jump sends a steep pressure step across the column inlet, compacting packing beads and creating two flow paths with slightly different velocities that split every eluting band.',
+    base: { ...DEFAULTS, runTime: 16 },
+    badFault: { split: { offset: 0.15, ratio: 0.55 }, pressureMult: 1.35 },
+    showPressure: true,
+  },
 ];
 
 // Unfiltered samples: pressure multiplier after n injections, and the injection where the pump gives up.
@@ -80,12 +102,12 @@ export function mount(el) {
 
   el.innerHTML = `
     <h1>The why behind bench habits</h1>
-    <p class="question">Why filter, why degas, why match the sample solvent, why equilibrate?</p>
+    <p class="question">Why filter, degas, match solvents, equilibrate, flush buffers, and use a guard column?</p>
     <p class="lead">Lab habits feel like extra chores until you see what happens inside the column and detector when you skip them. Pick a habit below to compare <b>Did it</b> vs <b>Skipped it</b> side by side.</p>
 
-    <div class="preset-bar" id="habitTabs">
+    <div class="preset-bar" id="habitTabs" role="group" aria-label="Bench habits">
       <span class="preset-label">Bench habit</span>
-      ${HABITS.map((h) => `<button class="chip ${h.id === activeId ? 'on' : ''}" data-h="${h.id}">${h.tab}</button>`).join('')}
+      ${HABITS.map((h) => `<button type="button" class="chip ${h.id === activeId ? 'on' : ''}" data-h="${h.id}" aria-pressed="${h.id === activeId}">${h.tab}</button>`).join('')}
     </div>
 
     <div id="habitHost"></div>`;
@@ -343,7 +365,11 @@ export function mount(el) {
     const b = e.target.closest('button[data-h]'); if (!b) return;
     activeId = b.dataset.h;
     playing = false;
-    for (const x of el.querySelectorAll('#habitTabs button')) x.classList.toggle('on', x === b);
+    for (const x of el.querySelectorAll('#habitTabs button')) {
+      const on = x === b;
+      x.classList.toggle('on', on);
+      x.setAttribute('aria-pressed', String(on));
+    }
     renderHabit();
   });
 

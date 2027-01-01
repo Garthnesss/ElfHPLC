@@ -234,11 +234,15 @@ export function mount(el) {
     return e * conc * 0.95 * peakShape; // peak AU ~ 0.1 .. 2.0
   }
 
-  const LIMIT = 2.5; // AU; about where real detectors stop following
+  const LIMIT = 2.5; // AU; about where real detectors saturate into a flat top
+  function measuredAt(t) { return Math.min(LIMIT, absorbanceAt(t)); }
+
   function updateText() {
     const c = getCompound();
     const e = absorptivity(c, lambda);
     const peakA = e * conc * 0.95;
+    const clipped = peakA > LIMIT;
+    const shownA = Math.min(LIMIT, peakA);
     const minT = Math.pow(10, -peakA) * 100;
     el.querySelector('#fcLambdaV').textContent = `${lambda} nm`;
     el.querySelector('#fcConcV').textContent = `${conc.toFixed(1)}×`;
@@ -249,7 +253,7 @@ export function mount(el) {
 
     el.querySelector('#fcStats').innerHTML = `
       <div class="stat"><div class="k">ε at ${lambda} nm vs main band</div><div class="v">${(e / c.eps * 100).toFixed(0)}%</div></div>
-      <div class="stat"><div class="k">Peak absorbance</div><div class="v">${peakA.toFixed(2)} AU</div></div>
+      <div class="stat ${clipped ? 'bad' : ''}"><div class="k">Peak absorbance${clipped ? ` (ideal ${peakA.toFixed(1)} AU)` : ''}</div><div class="v">${shownA.toFixed(2)} AU${clipped ? ' clip' : ''}</div></div>
       <div class="stat ${minT < 15 ? 'bad' : 'ok'}"><div class="k">Min light transmitted</div><div class="v">${minT.toFixed(1)}% T</div></div>`;
 
     const diff = Math.abs(lambda - c.lambdaMax);
@@ -259,7 +263,7 @@ export function mount(el) {
       (e / c.eps > 1.05 ? `At <b>${lambda} nm</b> it absorbs even more (${pct} of that band), because far-UV light is absorbed by almost any molecule with a ring or double bond. More signal sounds good, but solvents and impurities absorb here too, so the baseline drifts and you can no longer tell compounds apart. That is why methods usually use the main band.` :
         diff <= 10 ? `At <b>${lambda} nm</b> you are right on it (${pct}), so only ${through} of the light gets through at the peak’s top.` :
           `At <b>${lambda} nm</b> you are ${diff} nm away, so it absorbs only ${pct} as strongly and ${through} of the light still gets through at the peak’s top.`) +
-      (peakA > LIMIT ? ` <b>Too much:</b> ${peakA.toFixed(1)} AU is what the formula says, but a real detector flattens out at 2 to 3 AU, because almost no light is left to measure. Dilute the sample or pick a weaker wavelength.` : '');
+      (clipped ? ` <b>Detector saturated:</b> Beer–Lambert predicts ${peakA.toFixed(1)} AU (dotted curve), but real UV detectors flatten out around ${LIMIT.toFixed(1)} AU because almost no light is left to measure — producing a classic flat-topped peak. Dilute the sample or pick a weaker wavelength.` : '');
   }
 
   function drawPlot() {
@@ -267,9 +271,11 @@ export function mount(el) {
     const left = 48, right = w - 48, top = 14, bottom = h - 28;
     const pw = right - left, ph = bottom - top;
     const c = getCompound();
-    const peakA = Math.max(0.5, absorptivity(c, lambda) * conc * 0.95 * 1.15);
+    const rawPeakA = absorptivity(c, lambda) * conc * 0.95;
+    const clipped = rawPeakA > LIMIT;
+    const peakA = Math.max(0.5, (clipped ? Math.max(LIMIT * 1.25, Math.min(rawPeakA, LIMIT * 1.6)) : rawPeakA) * 1.15);
     const X = (t) => left + (t / CYCLE) * pw;
-    const YA = (a) => bottom - (a / peakA) * ph;
+    const YA = (a) => bottom - (Math.min(peakA, a) / peakA) * ph;
     const YT = (pct) => bottom - (pct / 100) * ph;
 
     ctx.clearRect(0, 0, w, h);
@@ -285,6 +291,25 @@ export function mount(el) {
     ctx.fillText('100% T', right + 6, top + 10);
     ctx.fillText('0% T', right + 6, bottom);
 
+    // Detector saturation ceiling + ideal unclipped Beer–Lambert curve when saturated.
+    if (clipped) {
+      const yLim = YA(LIMIT);
+      ctx.strokeStyle = '#dc2626'; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(left, yLim); ctx.lineTo(right, yLim); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#b91c1c'; ctx.textAlign = 'left'; ctx.font = '600 10.5px system-ui';
+      ctx.fillText(`Detector ceiling (~${LIMIT.toFixed(1)} AU)`, left + 6, yLim - 5);
+
+      ctx.strokeStyle = c.color; ctx.globalAlpha = 0.35; ctx.setLineDash([2, 3]); ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (let i = 0; i <= 180; i++) {
+        const t = (i / 180) * CYCLE;
+        const a = absorbanceAt(t);
+        i ? ctx.lineTo(X(t), YA(a)) : ctx.moveTo(X(t), YA(a));
+      }
+      ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+    }
+
     // %T dashed curve
     ctx.strokeStyle = '#0ea5e9'; ctx.setLineDash([4, 3]); ctx.lineWidth = 1.6; ctx.beginPath();
     for (let i = 0; i <= 180; i++) {
@@ -294,17 +319,17 @@ export function mount(el) {
     }
     ctx.stroke(); ctx.setLineDash([]);
 
-    // Absorbance solid curve
+    // Measured detector absorbance solid curve (clips flat at LIMIT)
     ctx.strokeStyle = c.color; ctx.lineWidth = 2.2; ctx.beginPath();
     for (let i = 0; i <= 180; i++) {
       const t = (i / 180) * CYCLE;
-      const a = absorbanceAt(t);
+      const a = measuredAt(t);
       i ? ctx.lineTo(X(t), YA(a)) : ctx.moveTo(X(t), YA(a));
     }
     ctx.stroke();
 
     // Live cursor
-    const curA = absorbanceAt(simTime);
+    const curA = measuredAt(simTime);
     ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 1.4;
     ctx.beginPath(); ctx.moveTo(X(simTime), top); ctx.lineTo(X(simTime), bottom); ctx.stroke();
     ctx.fillStyle = c.color;
@@ -331,7 +356,8 @@ export function mount(el) {
       dummy.updateMatrix(); molMesh.setMatrixAt(i, dummy.matrix);
     });
     molMesh.instanceMatrix.needsUpdate = true;
-    el.querySelector('#fcOv').textContent = `A = ${A.toFixed(2)} AU · ${(T * 100).toFixed(0)}% of the light gets through · not to scale`;
+    const shownA = Math.min(LIMIT, A);
+    el.querySelector('#fcOv').textContent = `A = ${shownA.toFixed(2)} AU${A > LIMIT ? ' (detector saturated)' : ''} · ${(T * 100).toFixed(0)}% of the light gets through · not to scale`;
     drawPlot();
   });
 

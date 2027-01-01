@@ -18,8 +18,8 @@ An interactive web app for learning **why** HPLC works, not just how to run it.
    shows how a passing band dims the beam.
 6. **From peak to number.** Build a calibration line, read an unknown off it, and see how standards, pipetting
    and integration limits change the result.
-7. **The why behind bench habits.** Filtering, degassing, solvent matching and equilibration, done and skipped.
-8. **Troubleshooting.** 14 faulty chromatograms to diagnose.
+7. **The why behind bench habits.** Filtering, degassing, solvent matching, equilibration, buffer flushing, and guard columns, done and skipped.
+8. **Troubleshooting.** 22 faulty chromatograms to diagnose, filterable by symptom category.
 9. **Connecting it to ChemStation.** What each method setting changes, and a live peak integrator.
 
 Modules 1 to 5 end with a quiz, and every module has a short glossary.

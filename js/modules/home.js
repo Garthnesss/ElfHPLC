@@ -45,8 +45,8 @@ const MODULES = [
   { n: 5, img: 'instrument', accent: '#7c3aed', href: '#instrument', title: 'The instrument, part by part', q: 'Why degas? Why a column oven? Why a specific wavelength?', tag: '3D stack + quiz' },
   { n: '5B', img: 'flowcell', accent: '#a855f7', href: '#flowcell', title: '3D UV Flow Cell', q: 'How do molecules dim the UV beam to create an absorbance peak?', tag: '3D Beer–Lambert lab' },
   { n: 6, art: 'cal', accent: '#10b981', href: '#calibration', title: 'From peak to number', q: 'Why does peak area track concentration, and why run standards?', tag: 'Calibration + integration' },
-  { n: 7, art: 'bench', accent: '#059669', href: '#bench', title: 'The why behind bench habits', q: 'Why filter, why degas, why match the sample solvent, why equilibrate?', tag: 'Side-by-side lab' },
-  { n: 8, art: 'ts', accent: '#ea580c', href: '#troubleshooting', title: 'Troubleshooting', q: 'What causes high pressure, tailing, ghost peaks and drifting retention?', tag: '14 diagnostic cards' },
+  { n: 7, art: 'bench', accent: '#059669', href: '#bench', title: 'The why behind bench habits', q: 'Why filter, degas, match solvents, equilibrate, flush buffers and use a guard?', tag: 'Side-by-side lab' },
+  { n: 8, art: 'ts', accent: '#ea580c', href: '#troubleshooting', title: 'Troubleshooting', q: 'What causes high pressure, tailing, ghost peaks and drifting retention?', tag: '22 diagnostic cards' },
   { n: 9, art: 'chem', accent: '#6366f1', href: '#chemstation', title: 'Connecting it to ChemStation', q: 'What does each method and integration setting change physically?', tag: 'Method map + integrator' },
 ];
 
@@ -64,7 +64,7 @@ export function mount(el) {
       <div>
         <div class="hero-kicker"><span class="hero-dot"></span> Interactive Reversed-Phase HPLC Lab</div>
         <h1>Learn <em>why</em> HPLC works, not just which buttons to click.</h1>
-        <p class="lead">You already know how to run a sample. Explore live 3D columns, porous C18 beads, an interactive chromatogram simulator, a clickable instrument stack, and 14 troubleshooting scenarios — all driven by one shared chemistry model.</p>
+        <p class="lead">You already know how to run a sample. Explore live 3D columns, porous C18 beads, an interactive chromatogram simulator, a clickable instrument stack, and 22 troubleshooting scenarios — all driven by one shared chemistry model.</p>
         <div class="hero-actions">
           <a href="#separation" class="btn primary">Start at Module 1 →</a>
           <a href="#simulator" class="btn ghost-dark">Open Chromatogram Lab</a>
