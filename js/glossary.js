@@ -41,7 +41,7 @@ const TERMS = {
   dewet: ['Dewetting (phase collapse)', 'In 100% water on standard C18, water’s surface tension pushes liquid out of the oily pores, collapsing retention until you re-wet with pure organic.'],
   backflush: ['Reverse flush', 'Flipping a column backward (disconnected from the detector) at half flow with buffer-free solvent to push trapped particles off the inlet frit.'],
   carryover: ['Carryover', 'Trace sample from one injection riding into the next run on the needle exterior, needle seat, or valve rotor seal.'],
-  resptime: ['Response time / data rate', 'The detector’s electronic noise filter and sampling rate (Hz), set via Peakwidth in DAD Signals to capture 15–20 points across your narrowest peak.'],
+  resptime: ['Response time / data rate', 'The detector’s electronic noise filter and sampling rate (Hz), set via Peakwidth in VWD/DAD Signals to capture 15–20 points across your narrowest peak.'],
   posttime: ['Posttime', 'Hold time after Stoptime ends so the pump flushes 5–10 column volumes of starting solvent to re-equilibrate a gradient column before the next injection.'],
   bcodes: ['Baseline codes (BB/BV/VB/VV)', 'ChemStation’s two-letter peak start/end codes: B = Baseline, V = Valley drop line, T = Tangent skim, and M = Manual integration.'],
   tangent: ['Tangent skim', 'Drawing a sloped tangent baseline under a minor rider peak on a large peak’s tail instead of a vertical drop line, giving a more accurate area.'],

@@ -10,7 +10,7 @@ const VIEWS = [
 
 const SECTIONS = [
   {
-    id: 'pump', title: 'Pump & Gradient', view: 'acq',
+    id: 'pump', title: 'Pump & Gradient (G1312A)', view: 'acq',
     items: [
       {
         id: 'flow', name: 'Flow rate', link: '#simulator?focus=flow', linkLabel: 'Open in Chromatogram Lab →',
@@ -19,9 +19,9 @@ const SECTIONS = [
         watch: 'Never jump straight to high flow on a cold column; ramp flow gradually so pressure stays below the column’s limit.',
       },
       {
-        id: 'comp', name: 'Solvent %B & channel', link: '#simulator?mode=isocratic&focus=pctB', linkLabel: 'Open in Chromatogram Lab →',
-        phys: 'Sets the organic fraction φ. Stronger organic (higher %B, or ACN vs MeOH) weakens hydrophobic binding to C18 so every compound elutes sooner.',
-        where: 'Set up Pump → Solvents (A, B, C, D channels and initial %B).',
+        id: 'comp', name: 'Solvent %B & binary mixing', link: '#simulator?mode=isocratic&focus=pctB', linkLabel: 'Open in Chromatogram Lab →',
+        phys: 'Sets the organic fraction φ. The G1312A Binary Pump uses two high-pressure dual-piston pumps to blend channels A and B after the pump heads (unlike a quaternary pump’s low-pressure proportioning valve). Stronger organic weakens hydrophobic binding to C18 so every compound elutes sooner.',
+        where: 'Set up Pump → Solvents (Channels A and B, and initial %B).',
         watch: 'Check bottle labels! Swapping MeOH into an ACN method shifts retention later and raises pressure.',
       },
       {
@@ -32,65 +32,65 @@ const SECTIONS = [
       },
       {
         id: 'stoptime', name: 'Stoptime & Posttime', link: '#bench', linkLabel: 'See equilibration in Bench Habits →',
-        phys: 'Stoptime ends data recording and stops the run clock. Posttime holds the pump at initial conditions after Stoptime so the column re-equilibrates (5–10 column volumes plus dwell volume: ~0.8–1.1 mL on an 1100 QuatPump, ~0.6–0.9 mL on an 1100 BinPump with mixer) before the sequence injects the next vial.',
-        where: 'Set up Pump → Stoptime and Posttime (min). On the DAD/VWD, set Stoptime to “As Pump” so modules stay synced.',
+        phys: 'Stoptime ends data recording and stops the run clock. Posttime holds the pump at initial conditions after Stoptime so the column re-equilibrates (5–10 column volumes plus dwell volume: ~0.6–0.9 mL on a G1312A BinPump with standard mixer, or ~0.18–0.48 mL without mixer) before the sequence injects the next vial.',
+        where: 'Set up Pump → Stoptime and Posttime (min). On the G1314A VWD, set Stoptime to “As Pump” so modules stay synced.',
         watch: 'Leaving Posttime Off after a gradient causes the first peaks of the next injection to elute early and drift.',
       },
       {
         id: 'plim', name: 'Pressure limits (Min / Max)',
-        phys: 'Hardware safety shutoff. Max pressure protects column frits, seals, and the pump (400 bar max on an Agilent 1100 QuatPump/BinPump up to 5 mL/min); min pressure stops the pump if a bottle runs dry or a fitting leaks.',
+        phys: 'Hardware safety shutoff. Max pressure protects column frits, seals, and the G1312A pump (400 bar max up to 5 mL/min); min pressure stops the pump if a bottle runs dry or a fitting leaks.',
         where: 'Method and Run Control → Instrument → Set up Pump → Pressure Limits, Max and Min (bar).',
-        watch: 'Set Max ~50–100 bar above normal operating pressure (never above 400 bar on an 1100), and Min around 10–20 bar.',
+        watch: 'Set Max ~50–100 bar above normal operating pressure (never above 400 bar on the G1312A), and Min around 10–20 bar.',
       },
     ],
   },
   {
-    id: 'injector', title: 'Autosampler / Injector', view: 'acq',
+    id: 'injector', title: 'Autosampler (G1313A ALS)', view: 'acq',
     items: [
       {
-        id: 'injVol', name: 'Injection volume', link: '#simulator?focus=injVol', linkLabel: 'Open in Chromatogram Lab →',
-        phys: 'Sets how many µL of sample enter the loop. Peak area scales linearly with volume, but oversized plugs broaden early peaks before separation begins.',
-        where: 'Set up Injector → Injection Volume (µL).',
-        watch: 'Keep injection volume ≤ 1–2% of column void volume (around 5–20 µL for 150×4.6 mm, 1–5 µL for 2.1 mm UHPLC).',
+        id: 'injVol', name: 'Injection volume & Draw speed', link: '#simulator?focus=injVol', linkLabel: 'Open in Chromatogram Lab →',
+        phys: 'Injection volume (0.1–100 µL on the G1313A) sets how much sample enters the loop; area scales linearly, while oversized plugs broaden early peaks. Draw speed (default 200 µL/min) sets how fast the metering syringe pulls sample from the vial.',
+        where: 'Set up Injector → Injection Volume (µL) and Draw Speed / Eject Speed (µL/min).',
+        watch: 'Keep injection volume ≤ 1–2% of column void volume (5–20 µL for 150×4.6 mm). Lower Draw Speed to 50–100 µL/min for viscous samples (e.g., DMSO/glycerol) to prevent air bubbles and erratic peak areas.',
       },
       {
-        id: 'wash', name: 'Needle wash',
-        phys: 'Dips the needle in a vial of strong solvent before it injects, so sample clinging to the outside does not reach the next run. It does not clean the inside of the needle, the seat or the valve: the mobile phase flushes those during the run.',
-        where: 'Set up Injector → Injection with Needle Wash, and the wash vial’s position.',
-        watch: 'If a blank after a high standard shows a small peak at the analyte’s exact tR, use a stronger wash solvent. If it stays, suspect the needle seat or the valve’s rotor seal.',
+        id: 'wash', name: 'Needle wash (Vial / Flush port)',
+        phys: 'Rinses the outside of the needle using either a wash vial or the built-in flush port (typically cutting carryover below 0.05%). It does not clean the inside of the needle, the needle seat, or the valve rotor seal: the mobile phase flushes those during the run.',
+        where: 'Set up Injector → Injection with Needle Wash (select Wash Vial position or Flush Port time).',
+        watch: 'If a blank after a high standard shows a small peak at the analyte’s exact tR, use a stronger wash solvent or longer flush. If it stays, suspect the needle seat or valve rotor seal.',
       },
     ],
   },
   {
-    id: 'oven', title: 'Column Compartment', view: 'acq',
+    id: 'oven', title: 'Column Oven (G1316A TCC)', view: 'acq',
     items: [
       {
         id: 'temp', name: 'Temperature (°C)', link: '#simulator?focus=temp', linkLabel: 'Open in Chromatogram Lab →',
-        phys: 'Controls mobile-phase viscosity (lowering pressure when warm) and shifts the balance toward the liquid: sticking to C18 releases heat, so warmth works against it. Retention drops ~1–2% per °C in isocratic runs (less in a gradient, where the rising organic does most of the work).',
-        where: 'Set up Column Thermostat → Temperature, left and right.',
-        watch: 'Keep both sides matched and wait for the ready tolerance before starting a sequence.',
+        phys: 'Peltier heating/cooling (10 °C below ambient up to 80 °C on the G1316A) controls mobile-phase viscosity (lowering pressure when warm) and shifts retention: sticking to C18 releases heat, so warmth works against it (~1–2% faster per °C isocratic, less in gradients).',
+        where: 'Set up Column Thermostat → Temperature, Left and Right.',
+        watch: 'Keep Left and Right blocks matched, close the door tightly, and wait for the Ready temperature tolerance before starting a sequence.',
       },
     ],
   },
   {
-    id: 'detector', title: 'UV / DAD Detector', view: 'acq',
+    id: 'detector', title: 'UV Detector (G1314A VWD)', view: 'acq',
     items: [
       {
-        id: 'lambda', name: 'Signal wavelength (nm)', link: '#simulator?focus=lambda', linkLabel: 'Open in Chromatogram Lab →',
-        phys: 'Selects which UV wavelength the photodiode measures. Each compound has its own molar absorptivity ε(λ) (Beer–Lambert law).',
-        where: 'Set up DAD Signals → Signal A, Sample wavelength (nm). A VWD has just one wavelength.',
+        id: 'lambda', name: 'Signal wavelength (nm)', link: '#flowcell', linkLabel: 'Explore 3D VWD Flow Cell →',
+        phys: 'Turns the monochromator grating to send one UV wavelength through the flow cell (exactly like Module 5B’s 3D Flow Cell). Each compound has its own molar absorptivity ε(λ) (Beer–Lambert law).',
+        where: 'Set up VWD Signal → Wavelength (nm).',
         watch: 'The UV cutoff (ACN ~190 nm, MeOH ~205 nm) is where 1 cm of solvent already blocks 90% of the light, so it is not a safe limit. For a flat gradient baseline stay about 25 nm above it: 230 nm or higher with methanol.',
       },
       {
-        id: 'bw', name: 'Bandwidth & Reference',
-        phys: 'Bandwidth averages a small nm window to reduce noise; Reference subtracts a non-absorbing wavelength (e.g., 360 nm) to cancel refractive-index baseline drift.',
-        where: 'Set up DAD Signals → the Bw and Reference columns beside each signal.',
-        watch: 'Make sure your analyte does not absorb at the reference wavelength, or it will subtract your real peak!',
+        id: 'bw', name: 'Wavelength timetable (VWD) vs. DAD',
+        phys: 'Because a G1314A VWD measures one wavelength at a time, it has no DAD Bandwidth or Reference wavelength columns. Instead, you can program timed wavelength switches in the VWD Timetable to jump to each compound’s best λmax mid-run. (On a DAD, Bandwidth averages a nm window and Reference subtracts a non-absorbing wavelength to cancel RI drift.)',
+        where: 'Set up VWD Signal → Timetable (Time, Wavelength nm).',
+        watch: 'Always schedule VWD wavelength switches on flat baseline between peaks — switching while a peak is eluting creates a sharp baseline step or spike.',
       },
       {
         id: 'detpw', name: 'Peakwidth / Response time (Hz)', link: '#simulator', linkLabel: 'Check peak widths in Chromatogram Lab →',
-        phys: 'Controls the detector’s electronic noise filter (response time ≈ 1/3 of Peakwidth) and sampling rate (up to 20 Hz on an 1100 G1315 DAD), targeting 15–20 points across your narrowest peak: > 0.2 min (~4 s / 1.25 Hz), > 0.1 min (~2 s / 2.5 Hz, standard HPLC), > 0.05 min (~1 s / 5–10 Hz), > 0.01 min (20 Hz).',
-        where: 'Set up DAD Signals → Peakwidth (Response Time) dropdown.',
+        phys: 'Matches the G1314A VWD’s electronic noise filter (response time) and sampling rate (up to 13.74 Hz max) to your narrowest peak at half-height: > 0.4 min (8 s), > 0.2 min (4 s), > 0.1 min (2 s, typical HPLC), > 0.05 min (1 s), > 0.025 min (0.5 s), > 0.01 min (0.25 s), < 0.01 min (0.12 s).',
+        where: 'Set up VWD Signal → Peakwidth (Response Time) dropdown.',
         watch: 'Do not confuse this with Integration Peak Width! Setting detector Peakwidth too wide over-filters sharp peaks and cuts height by up to ~20%; halving response time raises baseline noise by ~1.4×.',
       },
     ],
@@ -240,7 +240,7 @@ export function mount(el) {
             ${VIEWS.map(([id, lbl]) => `<button type="button" data-view="${id}" class="${id === activeView ? 'on' : ''}" aria-pressed="${id === activeView}" style="flex:0 1 auto;white-space:nowrap;padding:5px 10px">${lbl}</button>`).join('')}
           </div>
         </div>
-        <p class="hint" style="margin-top:0">Matches classic <b>ChemStation for LC Rev. B.04.03</b> on an <b>Agilent 1100 Series</b> stack (400 bar max). Switch between <b>View → Method and Run Control</b> (use <b>Method → Edit Entire Method</b>, and copy <code>def_lc.m</code> with <b>Save Method As</b> first) and <b>View → Data Analysis</b> for integration, calibration, and reports.</p>
+        <p class="hint" style="margin-top:0">Matched to <b>ChemStation for LC Rev. B.04.03</b> on an <b>Agilent 1100 Series</b> stack (<b>G1312A</b> BinPump, <b>G1313A</b> ALS, <b>G1316A</b> TCC, <b>G1314A</b> VWD; 400 bar max). Switch between <b>View → Method and Run Control</b> (use <b>Method → Edit Entire Method</b>, and copy <code>def_lc.m</code> with <b>Save Method As</b> first) and <b>View → Data Analysis</b> for integration, calibration, and reports.</p>
         <div class="cs-grid" id="csMap"></div>
       </div>
 
