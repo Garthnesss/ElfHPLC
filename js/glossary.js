@@ -41,6 +41,13 @@ const TERMS = {
   dewet: ['Dewetting (phase collapse)', 'In 100% water on standard C18, water’s surface tension pushes liquid out of the oily pores, collapsing retention until you re-wet with pure organic.'],
   backflush: ['Reverse flush', 'Flipping a column backward (disconnected from the detector) at half flow with buffer-free solvent to push trapped particles off the inlet frit.'],
   carryover: ['Carryover', 'Trace sample from one injection riding into the next run on the needle exterior, needle seat, or valve rotor seal.'],
+  resptime: ['Response time / data rate', 'The detector’s electronic noise filter and sampling rate (Hz), set via Peakwidth in DAD Signals to capture 15–20 points across your narrowest peak.'],
+  posttime: ['Posttime', 'Hold time after Stoptime ends so the pump flushes 5–10 column volumes of starting solvent to re-equilibrate a gradient column before the next injection.'],
+  bcodes: ['Baseline codes (BB/BV/VB/VV)', 'ChemStation’s two-letter peak start/end codes: B = Baseline, V = Valley drop line, T = Tangent skim, and M = Manual integration.'],
+  tangent: ['Tangent skim', 'Drawing a sloped tangent baseline under a minor rider peak on a large peak’s tail instead of a vertical drop line, giving a more accurate area.'],
+  bracket: ['Bracketing', 'Running calibration standards before and after a block of unknowns so ChemStation averages both to cancel slow instrument drift.'],
+  istd: ['ISTD (Internal standard)', 'A fixed amount of reference compound added to every standard and unknown so area ratios cancel out injection drift and evaporation.'],
+  masterda: ['Master Method vs. DA.M', 'Your *.M Master Method is the template on disk; each acquired .D run keeps its own DA.M copy so editing a Master Method does not alter old data until reprocessed.'],
 };
 
 const PAGES = {
@@ -48,10 +55,10 @@ const PAGES = {
   column: ['c18', 'bead', 'plates', 'vd', 'mobile'],
   simulator: ['rp', 'c18', 'mobile', 'acn', 'iso', 'dwell', 'tr', 't0', 'k', 'plates', 'rs', 'pka', 'overload'],
   instrument: ['mobile', 'c18', 'buffer', 'frit', 'guard', 'valve', 'rotor', 'void', 'silanol', 'dad', 'cutoff'],
-  calibration: ['std', 'beer', 'eps', 'loq'],
-  bench: ['mobile', 'acn', 'frit', 'guard', 'iso', 'colvol', 'dwell', 'front'],
+  calibration: ['std', 'istd', 'bracket', 'beer', 'eps', 'loq'],
+  bench: ['mobile', 'acn', 'frit', 'guard', 'iso', 'colvol', 'dwell', 'posttime', 'front'],
   troubleshooting: ['frit', 'guard', 'backflush', 'valve', 'void', 'front', 'tf', 'overload', 'dewet', 'silanol', 'endcap', 'ghost', 'carryover', 'pka', 'buffer', 'cutoff', 'iso'],
-  chemstation: ['mobile', 'acn', 'iso', 'dwell', 'dad', 'bw', 'eps', 'cutoff', 'vd', 'loq', 'colvol', 'carryover'],
+  chemstation: ['mobile', 'acn', 'iso', 'dwell', 'posttime', 'dad', 'bw', 'resptime', 'eps', 'cutoff', 'bcodes', 'tangent', 'istd', 'bracket', 'masterda', 'loq', 'colvol', 'carryover'],
   flowcell: ['grating', 'slit', 'beer', 'eps', 'lmax', 'au', 'cutoff'],
 };
 

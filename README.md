@@ -20,7 +20,7 @@ An interactive web app for learning **why** HPLC works, not just how to run it.
    and integration limits change the result.
 7. **The why behind bench habits.** Filtering, degassing, solvent matching, equilibration, buffer flushing, and guard columns, done and skipped.
 8. **Troubleshooting.** 22 faulty chromatograms to diagnose, filterable by symptom category.
-9. **Connecting it to ChemStation.** What each method setting changes, and a live peak integrator.
+9. **Connecting it to ChemStation.** 23 method, sequence, calibration, report and integration settings, plus a live peak integrator with Peak Width, Auto Integrate, Timed OFF, Tangent Skim and Type codes (`BB`, `BV`, `VB`, `T`).
 
 Modules 1 to 5 end with a quiz, and every module has a short glossary.
 

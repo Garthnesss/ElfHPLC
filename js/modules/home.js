@@ -47,7 +47,7 @@ const MODULES = [
   { n: 6, art: 'cal', accent: '#10b981', href: '#calibration', title: 'From peak to number', q: 'Why does peak area track concentration, and why run standards?', tag: 'Calibration + integration' },
   { n: 7, art: 'bench', accent: '#059669', href: '#bench', title: 'The why behind bench habits', q: 'Why filter, degas, match solvents, equilibrate, flush buffers and use a guard?', tag: 'Side-by-side lab' },
   { n: 8, art: 'ts', accent: '#ea580c', href: '#troubleshooting', title: 'Troubleshooting', q: 'What causes high pressure, tailing, ghost peaks and drifting retention?', tag: '22 diagnostic cards' },
-  { n: 9, art: 'chem', accent: '#6366f1', href: '#chemstation', title: 'Connecting it to ChemStation', q: 'What does each method and integration setting change physically?', tag: 'Method map + integrator' },
+  { n: 9, art: 'chem', accent: '#6366f1', href: '#chemstation', title: 'Connecting it to ChemStation', q: 'What do method, sequence, calibration and integration settings change physically?', tag: '23 settings + live integrator' },
 ];
 
 // How far the learner has got, once they have answered something.
